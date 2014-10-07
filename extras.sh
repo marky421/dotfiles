@@ -18,4 +18,3 @@ alias tomcat="cd $CATALINA_HOME"
 # --------------------------------------
 export SPHOME=$HOME/identityiq
 alias workspace="cd /home/<linux-user>/Developer/workspace/<client-project>" 
-
