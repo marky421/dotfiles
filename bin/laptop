@@ -1,13 +1,5 @@
 #!/bin/bash
 
-user="<laptop-user>"
-hostname="<host>"
-
-regex="\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b"
-
-ip=$(ping -c 1 ${hostname} | grep -Eo ${regex} | head -1)
-
-cmd="ssh ${user}@${ip}"
-
+cmd="ssh <laptop-user>@<host>
 echo ${cmd}
 eval ${cmd}
