@@ -1,5 +1,0 @@
-#!/bin/bash
-
-cmd="ssh <laptop-user>@<host>"
-echo ${cmd}
-eval ${cmd}
