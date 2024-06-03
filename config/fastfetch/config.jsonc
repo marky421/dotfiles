@@ -41,7 +41,6 @@
     {
       "type": "weather",
       "key": "  ",
-      //"outputFormat": "&u&0&q&T&F",
       "location": "<location>"
     },
     {
