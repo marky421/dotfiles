@@ -5,3 +5,8 @@
 
 [user]
   email = <work-email>
+  signingKey = ~/.ssh/id_ed25519.pub
+
+[gpg]
+  format = ssh
+
