@@ -7,6 +7,9 @@
   email = 2506753+marky421@users.noreply.github.com
   name = Mark Spain
 
+[includeIf "gitdir:/Users/<work-mac-user>/**"]
+  path = ~/.gitconfig-work
+
 [includeIf "gitdir:/mnt/c/Users/<work-windows-user>/**"]
   path = ~/.gitconfig-work
 
