@@ -98,6 +98,10 @@ alias dclogs='docker compose -f /opt/docker-compose.yml logs -tf --tail="50" '
 alias explorer.exe='/mnt/c/Windows/explorer.exe'
 alias explorer='explorer.exe'
 
+# cursor aliases
+# --------------------------------------
+alias agent=cursor-agent
+
 # just for fun
 # --------------------------------------
 alias starwars='telnet towel.blinkenlights.nl'
