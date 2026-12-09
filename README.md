@@ -64,3 +64,40 @@ If using ConEmu on windows, import the 'ConEmu_Mark_Spain.xml' file to get my co
 This assume that the Source Code Variable fonts from Adobe (open source) have been installed.
 My ConEmu configuration uses zsh on wsl via bash! zsh is launched via bash in order to 
 get around an issue with colors when using vim, particularly when scrolling.
+
+## JIT sudo setup (scripts/jit-sudo-init.sh)
+
+`scripts/jit-sudo-init.sh` sets up just-in-time (JIT) sudo for one user on a
+Debian or Ubuntu server. It adds Authelia's public apt repository and signing
+key, installs `pam_authelia` 0.1.2-1 (pinned), and writes a PAM service
+`/etc/pam.d/sudo-<username>-jit` and a sudoers drop-in
+`/etc/sudoers.d/<username>-jit`, so that user's sudo is approved through the
+Authelia device-code flow. It is idempotent: anything already in the wanted
+state is left alone, and only files that will change are backed up.
+
+Requirements:
+
+- Debian or Ubuntu
+- Run as root (via `sudo`)
+- An Authelia instance with a public device-flow OIDC client `jit-sudo` and the `authelia.pam` scope
+
+Inputs:
+
+| Input | Argument | Environment variable | Format | Purpose |
+|---|---|---|---|---|
+| Authelia base URL | 1 | `AUTHELIA_URL` | `https://host[:port]`, no path (a trailing slash is removed) | Used as the Authelia URL in the pam_authelia PAM line |
+| Username | 2 | `JIT_USER` | A Linux username, `^[a-z_][a-z0-9_-]{0,31}$`, not `root` | Used for the PAM service name, the sudoers file name and the sudoers rules |
+
+An argument takes precedence over the matching environment variable. A missing
+input is prompted for when a terminal is available; otherwise the script prints
+an error and its usage and exits 1.
+
+Example:
+
+```
+sudo bash scripts/jit-sudo-init.sh https://auth.example.com alice
+```
+
+Run `bash scripts/jit-sudo-init.sh --help` (or `-h`) to print usage.
+
+Backups of replaced files go to `/opt/jit-sudo-backups/<YYYYmmdd-HHMMSS>/` (root, mode 700).
