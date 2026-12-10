@@ -93,58 +93,6 @@ printc() {
   echo -E ${(qqqq)${(%)color}}
 }
 
-# update_fastfetch - installs/updates fastfetch by downloading the latest .deb from github
-# --------------------------------------
-update_fastfetch() {
-  OS=$(uname)
-  if [[ $OS == Linux ]]; then
-    arch=$(arch)
-    case $arch in
-      "x86_64"  | "amd64") arch="amd64"   ;;
-      "aarch64" | "arm64") arch="aarch64" ;;
-      "armv7l"  | "armhf") arch="armv7l"  ;;
-                        *) arch=""        ;;
-    esac
-
-    if [ -z $arch ]; then
-      echo "Incompatible architecture: $(arch)"
-    else
-      echo "Installing latest version of fastfetch for architecture: $arch"
-      package="fastfetch-linux-$arch.deb"
-      url="https://github.com/fastfetch-cli/fastfetch/releases/latest/download/$package"
-      wget -O /tmp/$package $url
-      sudo apt install -y /tmp/$package
-      rm -f /tmp/$package
-      echo "Installed $(fastfetch --version)"
-    fi
-  else
-    echo "Only applicable on Linux systems"
-  fi
-}
-
-# update_starship - installs/updates starship
-# --------------------------------------
-update_starship() {
-  OS=$(uname)
-  if [[ $OS == Linux ]]; then
-    curl -sS https://starship.rs/install.sh | sh
-  else
-    echo "Only applicable on Linux systems"
-  fi
-}
-
-# update_fzf - updates fzf by pulling the latest and running the installation script
-# --------------------------------------
-update_fzf() {
-  if (( $+commands[fzf] )); then
-    current_dir=$(pwd)
-    cd $HOME/.fzf
-    git pull
-    $HOME/.fzf/install --all --key-bindings --completion --no-update-rc --no-bash --no-zsh --no-fish
-    cd $current_dir
-  fi
-}
-
 # updatea_fzf_git - updates fzf-git.sh by pulling the latest and sourcing the file
 # --------------------------------------
 update_fzf_git() {
@@ -155,55 +103,12 @@ update_fzf_git() {
   cd $current_dir
 }
 
-# update_fd - installs/updates fd by downloading the latest .deb from github
-# --------------------------------------
-update_fd() {
- OS=$(uname)
-  if [[ $OS == Linux ]]; then
-    arch=$(arch)
-    case $arch in
-      "x86_64"  | "amd64") arch="amd64" ;;
-      "aarch64" | "arm64") arch="arm64" ;;
-      "armv7l"  | "armhf") arch="armhf" ;;
-                        *) arch=""      ;;
-    esac
-
-    if [ -z $arch ]; then
-      echo "Incompatible architecture: $(arch)"
-    else
-      echo "Checking latest version of fd for architecture: $arch"
-      latest_version=$(curl https://api.github.com/repos/sharkdp/fd/releases/latest -s | jq .name -r | cut -c2-)
-      if [ command -v fd >/dev/null 2>&1 ]; then
-        current_version=$(fd --version | cut -c4-)
-      else
-        current_version=-1
-      fi
-      echo "Current version is $current_version"
-      echo "Lastest version is $latest_version"
-      if [[ $current_version != $latest_version ]]; then
-        echo "Installing latest version" 
-        package="fd-musl_${latest_version}_${arch}.deb"
-        url="https://github.com/sharkdp/fd/releases/latest/download/$package"
-        wget -O /tmp/$package $url
-        sudo apt install -y /tmp/$package
-        rm -f /tmp/$package
-        echo "Installed $(fd --version)"
-      else
-        echo "Latest version already installed"
-      fi
-    fi
-  else
-    echo "Only applicable on Linux systems"
-  fi
-}
-
-# update_all - runs all the update functions in this file
+# update_all - package-manager upgrades (PR F adds dotfiles update)
 # --------------------------------------
 update_all() {
-  update_fastfetch
-  update_starship
-  update_fzf
-  update_fzf_git
-  update_fd
+  if [[ $(uname) == Darwin ]]; then
+    brew upgrade
+  elif [[ $(uname) == Linux ]]; then
+    sudo apt update && sudo apt upgrade
+  fi
 }
-

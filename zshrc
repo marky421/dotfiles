@@ -48,24 +48,21 @@ plugins=(colored-man-pages command-not-found common-aliases docker poetry sudo f
 # --------------------------------------
 HIST_STAMPS='yyyy-mm-dd'
 
-# activate oh-my-zsh
-# --------------------------------------
-source $ZSH/oh-my-zsh.sh
-# unalias "fd" so we use the actual fd package
-unalias fd 2>/dev/null
-
 # explicitly configure $PATH variable
 # --------------------------------------
 #export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin # default path for Mac OSX
 #export PATH=/usr/local/git/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/X11/bin:/snap/bin
 export PATH=$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/git/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/X11/bin:/snap/bin
 
+# activate oh-my-zsh
+# --------------------------------------
+source "$ZSH/oh-my-zsh.sh"
+# unalias "fd" so we use the actual fd package
+unalias fd 2>/dev/null
+
 # fzf configuration
 # --------------------------------------
-# add fzf bin directory to PATH before activating oh-my-zsh
-if [[ ! "$PATH" == $HOME/.fzf/bin* ]]; then
-  export PATH="${PATH:+${PATH}:}$HOME/.fzf/bin"
-fi
+# The Oh My Zsh fzf plugin loads the package's bindings and completion.
 
 # use fd instead of file for fzf
 export FZF_DEFAULT_COMMAND="fd --hidden --strip-cwd-prefix --exclude .git"
@@ -85,7 +82,7 @@ _fzf_compgen_dir() {
 }
 
 # load fzf-git
-source $HOME/.fzf-git.sh/fzf-git.sh
+source "$HOME/.fzf-git.sh/fzf-git.sh"
 
 # eza options to use for fzf
 eza_opts="-ghmF --level=2 --color=always --color-scale=all --color-scale-mode=gradient --icons=always --hyperlink --time-style=long-iso"
