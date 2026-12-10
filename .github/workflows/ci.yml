@@ -16,14 +16,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y shellcheck zsh
       - run: |
           for file in scripts/*.sh; do
-            if [ "$file" != scripts/init-mac-work.sh ] &&
-               [ "$file" != scripts/install.sh ] &&
-               [ "$file" != scripts/init-server.sh ]; then
+            if [ "$file" != scripts/init-mac-work.sh ]; then
               shellcheck "$file" || exit "$?"
             fi
           done
-      # legacy scripts, fully cleaned up in PR C
-      - run: shellcheck --severity=warning scripts/install.sh scripts/init-server.sh
       # The work script is limited to a syntax fix; its existing style warnings must stay.
       - run: shellcheck --severity=error scripts/init-mac-work.sh
       - run: shellcheck -s bash 'bin/$'

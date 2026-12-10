@@ -6,54 +6,77 @@ dir=$HOME/.dotfiles       # dotfiles directory
 
 # install docker
 # --------------------------------------
-sudo apt update
-sudo apt install -y ca-certificates curl gnupg
-sudo mkdir -m 0755 -p /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/debian/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
-echo "\
+if dpkg -s docker-ce 2>/dev/null | grep -q '^Status: install ok installed$'; then
+  echo "docker-ce already installed (no changes)"
+else
+  sudo apt update
+  sudo apt install -y ca-certificates curl gnupg
+  sudo mkdir -m 0755 -p /etc/apt/keyrings
+  # PR D replaces this key form; --yes prevents prompting on reruns.
+  curl -fsSL https://download.docker.com/linux/debian/gpg | sudo gpg --yes --dearmor -o /etc/apt/keyrings/docker.gpg
+  # VERSION_CODENAME is provided by the host OS.
+  # shellcheck source=/dev/null
+  echo "\
 Types: deb
 URIs: https://download.docker.com/linux/debian/
-Suites: $codename
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
 Components: stable
 Signed-By: /etc/apt/keyrings/docker.gpg" | \
-sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null
-sudo apt update
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo usermod -aG docker $USER
+  sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null
+  sudo apt update
+  sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || exit 1
+fi
+if [[ " $(id -nG "$USER") " != *" docker "* ]]; then
+  sudo usermod -aG docker "$USER" || exit 1
+else
+  echo "User already in docker group (no changes)"
+fi
 
 # configure docker completions for zsh
 # --------------------------------------
-docker completion zsh > $HOME/.oh-my-zsh/plugins/docker/_docker
+if [[ -d $HOME/.oh-my-zsh/plugins/docker ]]; then
+  docker completion zsh > "$HOME/.oh-my-zsh/plugins/docker/_docker"
+fi
 
 # configure neofetch
 # --------------------------------------
 sudo apt install -y neowofetch
 echo "Copying neofetch config file"
-sudo mkdir /opt/neofetch
-sudo mkdir /opt/neowofetch
+sudo mkdir -p /opt/neofetch
+sudo mkdir -p /opt/neowofetch
 sudo chown root:root /opt/neofetch
 sudo chown root:root /opt/neowofetch
 sudo chmod 755 /opt/neofetch
 sudo chmod 755 /opt/neowofetch
-mkdir -p $HOME/.config/neofetch
-mkdir -p $HOME/.config/neowofetch
-cp $dir/config/neofetch/config $HOME/.config/neofetch/config
-cp $dir/config/neofetch/config $HOME/.config/neowofetch/config
-chmod -R 755 $HOME/.config/neofetch/
-chmod -R 755 $HOME/.config/neowofetch/
-sudo ln -s $HOME/.config/neofetch/config /opt/neofetch/config
-sudo ln -s $HOME/.config/neowofetch/config /opt/neowofetch/config
-mv $HOME/.config/neowofetch/config.conf $HOME/.config/neowofetch/config.conf.default
+mkdir -p "$HOME/.config/neofetch"
+mkdir -p "$HOME/.config/neowofetch"
+if [[ ! -e $HOME/.config/neofetch/config && ! -L $HOME/.config/neofetch/config ]]; then
+  cp "$dir/config/neofetch/config" "$HOME/.config/neofetch/config" || exit 1
+fi
+if [[ ! -e $HOME/.config/neowofetch/config && ! -L $HOME/.config/neowofetch/config ]]; then
+  cp "$dir/config/neofetch/config" "$HOME/.config/neowofetch/config" || exit 1
+fi
+chmod -R 755 "$HOME/.config/neofetch/"
+chmod -R 755 "$HOME/.config/neowofetch/"
+sudo ln -sfn "$HOME/.config/neofetch/config" /opt/neofetch/config
+sudo ln -sfn "$HOME/.config/neowofetch/config" /opt/neowofetch/config
+if [[ -e $HOME/.config/neowofetch/config.conf || -L $HOME/.config/neowofetch/config.conf ]]; then
+  # Preserve an existing default rather than overwriting it on a later run.
+  if [[ ! -e $HOME/.config/neowofetch/config.conf.default && ! -L $HOME/.config/neowofetch/config.conf.default ]]; then
+    mv "$HOME/.config/neowofetch/config.conf" "$HOME/.config/neowofetch/config.conf.default" || exit 1
+  else
+    echo "Keeping existing neowofetch config.conf and config.conf.default (no changes)"
+  fi
+fi
 echo "Edit custom neofetch config at your ealiest convenience"
 
 # configure sshd
 # --------------------------------------
 server_specifc_sshd_conf="/etc/ssh/sshd_config.d/10-$(hostname)-sshd.conf"
-sudo touch $server_specifc_sshd_conf
-sudo chown root:root $server_specifc_sshd_conf
-sudo chmod 644 $server_specifc_sshd_conf
-sudo tee -a $server_specifc_sshd_conf > /dev/null <<EOT
+sudo touch "$server_specifc_sshd_conf"
+sudo chown root:root "$server_specifc_sshd_conf"
+sudo chmod 644 "$server_specifc_sshd_conf"
+sudo tee "$server_specifc_sshd_conf" > /dev/null <<EOT || exit 1
 # $(hostname)-specific ssh configuration
 Port <ssh-port>
 PrintMotd no
@@ -75,6 +98,10 @@ LoginGraceTime 20
 PermitUserEnvironment no
 PermitTunnel no
 EOT
+if ! sudo sshd -t; then
+  echo "ERROR: sshd configuration validation failed; fix the SSH configuration before restarting or logging out." >&2
+  exit 1
+fi
 
 # motd stuff
 # --------------------------------------
@@ -93,11 +120,9 @@ sudo sed -i "s/pam_motd.so noupdate/pam_motd.so/g" /etc/pam.d/sshd > /dev/null
 sudo touch /etc/update-motd.d/10-uname
 sudo touch /etc/update-motd.d/20-logo
 sudo touch /etc/update-motd.d/30-neofetch
-sudo touch /etc/update-motd.d/logo.txt
 sudo chmod 755 /etc/update-motd.d/10-uname
 sudo chmod 755 /etc/update-motd.d/20-logo
 sudo chmod 755 /etc/update-motd.d/30-neofetch
-sudo chmod 644 /etc/update-motd.d/logo.txt
 
 # 10-uname -- don't append this one, it may already be there on Debian systems
 # --------------------------------------
@@ -108,7 +133,7 @@ EOT
 
 # 20-logo
 # --------------------------------------
-sudo tee -a /etc/update-motd.d/20-logo > /dev/null <<EOT
+sudo tee /etc/update-motd.d/20-logo > /dev/null <<EOT
 #!/bin/sh
 # -----------------------------------------------------------------------
 # Go to this site, create a logo for this machine's hostname,
@@ -117,11 +142,29 @@ sudo tee -a /etc/update-motd.d/20-logo > /dev/null <<EOT
 # -----------------------------------------------------------------------
 cat /etc/update-motd.d/logo.txt
 EOT
-sudo docker run --quiet --rm node:18 bash -c "npm install &> '/dev/null' -g figlet-cli && echo '' && figlet -f 'Larry 3D' '$(hostname)'" | sudo tee -a /etc/update-motd.d/logo.txt &> '/dev/null' && docker image rm node:18 &> '/dev/null'
+LOGO=/etc/update-motd.d/logo.txt
+if [[ ! -s $LOGO ]]; then
+  if sudo docker info >/dev/null 2>&1; then
+    # Positional argument keeps the hostname out of the container's shell code.
+    if ! (set -o pipefail
+      sudo docker run --rm alpine:latest sh -c \
+        'apk add -q figlet >/dev/null && { figlet -f "Larry 3D" "$1" || figlet "$1"; }' sh "$(hostname)" \
+        | sudo tee "$LOGO" >/dev/null
+    ); then
+      echo "WARNING: failed to generate the MOTD banner." >&2
+    else
+      sudo chmod 644 "$LOGO"
+    fi
+  else
+    echo "Skipping MOTD banner: Docker daemon not available"
+  fi
+else
+  echo "MOTD banner already exists (no changes)"
+fi
 
 # 30-neofetch
 # --------------------------------------
-sudo tee -a /etc/update-motd.d/30-neofetch > /dev/null <<EOT
+sudo tee /etc/update-motd.d/30-neofetch > /dev/null <<EOT
 #!/bin/sh
 # DO NOT DO THIS HERE! It will run as root instead of the logged in user.
 # Instead, run this under /etc/profile.d/motd.sh
@@ -143,7 +186,7 @@ sudo tee -a /etc/update-motd.d/30-neofetch > /dev/null <<EOT
 #
 # ex:
 #    +--------------------------------------------------------+
-#    | # mark's customization                                 |
+#    | # dotfiles: source /etc/profile                         |
 #    | # ---------------------------------------------        |
 #    | # Source /etc/profile, and in turn all scripts         |
 #    | # in /etc/profile.d, akin to what is done for          |
@@ -162,14 +205,18 @@ sudo bash -c 'cat > /etc/profile.d/motd.sh << EOF
 echo ""
 neowofetch --config /opt/neowofetch/config
 EOF'
-sudo tee -a /etc/zsh/zprofile > /dev/null <<EOT
-# mark's customization
+if ! grep -qF '# dotfiles: source /etc/profile' /etc/zsh/zprofile; then
+  sudo tee -a /etc/zsh/zprofile > /dev/null <<EOT
+# dotfiles: source /etc/profile
 # ---------------------------------------------
 # Source /etc/profile, and in turn all scripts
 # in /etc/profile.d, akin to what is done for
 # bash login shells.
 emulate sh -c 'source /etc/profile'
 EOT
+else
+  echo "zprofile already sources /etc/profile (no changes)"
+fi
 
 echo ""
 echo "ATTENTION!! Do not log out without first adding an ssh public key to ~/.ssh/authorized_keys or else you will need to connect a keyboard and display in order to log in!"
