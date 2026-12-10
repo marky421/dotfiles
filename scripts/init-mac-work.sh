@@ -12,6 +12,21 @@ echo "This script is designed to install all of the applications that I would "
 echo "want on a new macbook computer via homebrew casks.                      "
 echo ""
 
+trust_tap() {
+  local tap="$1" trust_help
+  local trust_args=("$tap")
+  if ! trust_help=$(brew trust --help 2>/dev/null); then
+    return 0
+  fi
+  if [[ $trust_help == *--tap* ]]; then
+    trust_args=(--tap "$tap")
+  fi
+  if ! brew trust "${trust_args[@]}" >/dev/null; then
+    printf 'Warning: failed to trust tap %s\n' "$tap" >&2
+    return 1
+  fi
+}
+
 # make sure everything is good to go with homebrew
 # --------------------------------------
 echo "Running 'brew doctor'..."
@@ -29,6 +44,7 @@ brew install font-source-code-pro
 
 # install deskflow
 brew tap deskflow/tap
+trust_tap deskflow/tap
 brew install deskflow
 
 # install stats
@@ -36,6 +52,7 @@ brew install stats
 
 # add tap for clamper
 brew tap validatedev/tap
+trust_tap validatedev/tap
 
 # install casks
 casks=(

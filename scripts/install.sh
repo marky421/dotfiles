@@ -67,6 +67,21 @@ link_dotfile() {
   link_into_place "$dir/$1" "$HOME/.$1"
 }
 
+trust_tap() {
+  local tap="$1" trust_help
+  local trust_args=("$tap")
+  if ! trust_help=$(brew trust --help 2>/dev/null); then
+    return 0
+  fi
+  if [[ $trust_help == *--tap* ]]; then
+    trust_args=(--tap "$tap")
+  fi
+  if ! brew trust "${trust_args[@]}" >/dev/null; then
+    printf 'Warning: failed to trust tap %s\n' "$tap" >&2
+    return 1
+  fi
+}
+
 # Install only missing packages; upgrades belong to the update script.
 install_packages() {
   local package
@@ -207,7 +222,7 @@ install_nerd_font() (
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
   echo "Checking for homebrew..."
-  if [[ ! -a /opt/homebrew/bin/brew ]]; then
+  if [[ ! -e /opt/homebrew/bin/brew ]]; then
     echo "Installing homebrew..."
     install_homebrew || exit 1
     eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -250,10 +265,12 @@ if [[ $OS == Darwin ]]; then
 
   # install speedtest cli
   brew tap teamookla/speedtest
+  trust_tap teamookla/speedtest
   install_packages speedtest || exit 1
 
   # install cloudflare speedtest cli
   brew tap validatedev/tap
+  trust_tap validatedev/tap
   install_packages cloudflare-speed-cli || exit 1
 
   # install java 
