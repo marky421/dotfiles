@@ -16,7 +16,7 @@ dir=$HOME/.dotfiles        # dotfiles directory
 
 # make a backup directory and cd to dotfiles directory
 # --------------------------------------
-cd $dir
+cd "$dir" || exit 1
 
 # list of files/folders to symlink in homedir
 # --------------------------------------
@@ -121,14 +121,6 @@ if [[ $OS == Darwin ]]; then
   mkdir -p $HOME/.config/neofetch
   cp -r $dir/config/neofetch/* $HOME/.config/neofetch
 
-  # copy alacritty config
-  mkdir -p $HOME/.config/alacritty
-  ln -s $dir/alacritty.toml $HOME/.config/alacritty/alacritty.toml
-
-  # install alacritty themes
-  mkdir -p ~/.config/alacritty/themes
-  git clone https://github.com/alacritty/alacritty-theme ~/.config/alacritty/themes
-
   # copy wezterm config
   ln -s $dir/wezterm.lua $HOME/.wezterm.lua
 
@@ -158,11 +150,11 @@ if [[ $OS == Darwin ]]; then
 fi
 if [[ $OS == Linux ]]; then
   wget -P ~/.local/share/fonts https://github.com/ryanoasis/nerd-fonts/releases/latest/download/SourceCodePro.zip
-  cd ~/.local/share/fonts
+  cd ~/.local/share/fonts || exit 1
   unzip SourceCodePro.zip
   rm SourceCodePro.zip
   fc-cache -fv
-  cd $dir
+  cd "$dir" || exit 1
 fi
 
 # install submodules (customization files)
@@ -171,7 +163,7 @@ git submodule update --init --recursive
 
 # set the default shell to zsh if it isn't currently set to zsh
 # --------------------------------------
-[[ ! $(echo $SHELL) == $(which zsh) ]] && sudo usermod -s $(which zsh) $USER
+[[ ! $(echo $SHELL) == $(which zsh) ]] && sudo usermod -s "$(which zsh)" $USER
 
 # install zsh plugins
 # --------------------------------------

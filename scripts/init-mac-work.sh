@@ -38,7 +38,7 @@ brew install stats
 brew tap validatedev/tap
 
 # install casks
-casks = (
+casks=(
   appcleaner
   bitwarden
   clamper
@@ -49,7 +49,6 @@ casks = (
   ghostty
   google-chrome
   grandperspective
-  intellij-idea
   lunar
   postman
   rectangle-pro

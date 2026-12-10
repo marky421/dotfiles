@@ -10,10 +10,11 @@ sudo apt update
 sudo apt install -y ca-certificates curl gnupg
 sudo mkdir -m 0755 -p /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/debian/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 echo "\
 Types: deb
 URIs: https://download.docker.com/linux/debian/
-Suites: "$(. /etc/os-release && echo "$VERSION_CODENAME")"
+Suites: $codename
 Components: stable
 Signed-By: /etc/apt/keyrings/docker.gpg" | \
 sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null

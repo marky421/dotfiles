@@ -1,0 +1,18 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "istat-menus-license"
+description = "iStat Menus plist license entry"
+regex = '''<key>License\.(License|Validation\.[A-Za-z]+)</key>\s*<string>[^<]+</string>'''
+keywords = ["License."]
+
+[[rules]]
+id = "istat-menus-settings-file"
+description = "iStat Menus settings file"
+path = '''\.ismp7$'''
+
+[[allowlists]]
+description = "pinned public GPG key fingerprints"
+regexes = ['''[A-Z_]*KEY_FPR[A-Z_]*=["']?[0-9A-F]{40}''']
+regexTarget = "line"

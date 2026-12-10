@@ -1,0 +1,93 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck zsh
+      - run: |
+          for file in scripts/*.sh; do
+            if [ "$file" != scripts/init-mac-work.sh ] &&
+               [ "$file" != scripts/install.sh ] &&
+               [ "$file" != scripts/init-server.sh ]; then
+              shellcheck "$file" || exit "$?"
+            fi
+          done
+      # legacy scripts, fully cleaned up in PR C
+      - run: shellcheck --severity=warning scripts/install.sh scripts/init-server.sh
+      # The work script is limited to a syntax fix; its existing style warnings must stay.
+      - run: shellcheck --severity=error scripts/init-mac-work.sh
+      - run: shellcheck -s bash 'bin/$'
+      - run: |
+          for file in zshrc env.zsh aliases.zsh functions.zsh example.extras.zsh zlogout; do
+            zsh -n "$file" || exit "$?"
+          done
+
+  mac-install:
+    runs-on: macos-latest
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: .dotfiles
+          submodules: recursive
+      - run: rsync -a .dotfiles/ ~/.dotfiles/
+      - run: bash ~/.dotfiles/scripts/init-mac-personal.sh
+      - run: bash ~/.dotfiles/scripts/install.sh
+      - run: bash ~/.dotfiles/scripts/install.sh # second run must change nothing
+      - run: zsh -ic 'echo ok'
+
+  server-bootstrap:
+    runs-on: ubuntu-latest
+    container: debian:latest
+    steps:
+      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates
+      - uses: actions/checkout@v7
+        with:
+          path: dotfiles
+          submodules: recursive
+      - run: |
+          useradd -m -s /bin/bash tester
+          usermod -aG sudo tester
+          echo 'tester ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/tester
+          chmod 0440 /etc/sudoers.d/tester
+      - run: |
+          rsync -a dotfiles/ /home/tester/.dotfiles/
+          chown -R tester: /home/tester/.dotfiles
+          su - tester -c 'bash ~/.dotfiles/scripts/init-server.sh'
+          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
+          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
+      - run: |
+          mkdir -p /run/sshd
+          /usr/sbin/sshd -t
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Download and verify latest gitleaks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/gitleaks/gitleaks/releases/latest --jq .tag_name)
+          version=${tag#v}
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          checksums="gitleaks_${version}_checksums.txt"
+          release_url="https://github.com/gitleaks/gitleaks/releases/download/${tag}"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$archive" "$release_url/$archive"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$checksums" "$release_url/$checksums"
+          sha256sum --ignore-missing -c "$checksums"
+          tar -xzf "$archive" gitleaks
+      - run: ./gitleaks git --redact --no-banner --config .gitleaks.toml .
