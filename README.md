@@ -1,83 +1,177 @@
 # Dotfiles
 
-This repository contains my custom dotfiles. The included setup script creates
-symlinks from your home directory (wherever `$HOME` points) to the files
-located in `~/.dotfiles`.
+Mark Spain's shell and workstation setup, installed at `~/.dotfiles`: zsh with
+Oh My Zsh and Powerlevel10k or Starship, tmux, Vim, Git, and terminal configs.
+Bootstrap scripts cover macOS with Homebrew and Debian/Ubuntu servers.
 
-The setup script will back up your existing dotfiles to `~/dotfiles_old` if you
-have any dotfiles of the same name as the symlinks being created.
+## Quick install
 
-I prefer `zsh` as my shell of choice, so the setup script will check if it's
-installed and if it isn't, will install it for you on Linux (using `apt-get`)
-or prompt you to install it manually on OS X. It will then clone my fork of the
-`oh-my-zsh` repository from my GitHub.
+### macOS
 
-If `zsh` was already installed, if it was not already configured as the default
-shell, the setup script will execute `chsh -s $(which zsh)`. This changes the
-default shell to zsh. You will have to either spawn a new login shell, or
-simply log out and back in for the changes to take effect.
+Install Homebrew first and make sure `brew` is on your PATH. Then:
 
-Here's a quick breakdown of what happens when you run the setup script:
+```sh
+git clone --recurse-submodules https://github.com/marky421/dotfiles.git "$HOME/.dotfiles"
+bash "$HOME/.dotfiles/scripts/init-mac-personal.sh"
+# For a work Mac, use init-mac-work.sh instead (see its limitations below).
+bash "$HOME/.dotfiles/scripts/install.sh"
+```
 
-1. Back up any existing dotfiles in your home directory to `~/dotfiles_old`
-2. Create symlinks to the dotfiles in `~/.dotfiles` in your home directory
-3. Clone my fork of the `oh-my-zsh` repository from GitHub (to use with `zsh`)
-4. Check to see if `zsh` is installed and try to install it if it isn't
-5. If zsh is installed, execute `chsh -s` to set it as the default shell
+Log out and back in. The personal bootstrap's App Store installs require an
+Apple ID signed in to the App Store that already owns the apps.
 
-## Prerequisites
+### Debian server
 
-Use the generic bootstrap below for a fresh Debian server. Replace the placeholders
-with your per-host values from a private runbook.
+Replace the quoted placeholders before running these commands. Real per-host
+values belong in a private runbook.
 
-```bash
-# 1. As root on the fresh server (console or provider shell)
+```sh
+# As root on the fresh server, through a console or provider shell:
 apt update && apt install -y sudo git curl
-adduser <user>                # only if the user does not exist yet
-usermod -aG sudo <user>
+adduser '<user>' # only if the user does not exist yet
+usermod -aG sudo '<user>'
 
-# 2. From your laptop, while password login on port 22 still works
-ssh-copy-id <user>@<server-address>
+# From your laptop, while password login still works:
+ssh-copy-id '<user>@<server-address>'
+ssh '<user>@<server-address>'
 
-# 3. Log in as <user>, then clone over https and run the server script
-git clone https://github.com/marky421/dotfiles.git ~/.dotfiles
-~/.dotfiles/scripts/init-server.sh <ssh-port> <user>
-#   or:  SSH_PORT=<ssh-port> SSH_ALLOWED_USER=<user> ~/.dotfiles/scripts/init-server.sh
-#   or:  run it with no arguments and answer the prompts
+# On the server, logged in as that user:
+git clone --recurse-submodules https://github.com/marky421/dotfiles.git "$HOME/.dotfiles"
+bash "$HOME/.dotfiles/scripts/init-server.sh" '<ssh-port>' '<user>'
+# Alternatively, use environment variables:
+# SSH_PORT='<ssh-port>' SSH_ALLOWED_USER='<user>' bash "$HOME/.dotfiles/scripts/init-server.sh"
+# Or run without arguments and answer the prompts.
 
-# 4. Keep this session open. Check the config, reload sshd, test from a SECOND terminal
+# Keep this session open. Validate and reload manually:
 sudo sshd -t && sudo systemctl reload ssh
-ssh -p <ssh-port> <user>@<server-address>
 
-# 5. Only after step 4 works
-~/.dotfiles/scripts/install.sh
-# then log out and back in
+# From a SECOND terminal on your laptop, test key-based login:
+ssh -p '<ssh-port>' '<user>@<server-address>'
+
+# Only after that succeeds, on the server:
+bash "$HOME/.dotfiles/scripts/install.sh"
 ```
 
-## Installation
+Then log out and back in. The server script disables root and password SSH
+login and allows only the supplied existing user; do not close the original
+session until the second login succeeds.
 
+## What each script installs
+
+- **`scripts/install.sh`** installs missing shared tools such as zsh, Vim, tmux,
+  jq, bat, and btop, plus apt- or Homebrew-specific tools including eza, zoxide,
+  Starship, fd, fastfetch, and fzf. It sets up Oh My Zsh, syntax highlighting,
+  autosuggestions, fzf-tab, Powerlevel10k, fzf-git, and the SauceCodePro Nerd Font.
+  It initializes Vim submodules and links shell, Git, tmux, Vim, and prompt
+  configs; macOS also gets Ghostty (primary) and WezTerm config links.
+  Conflicting paths are moved to `~/.dotfiles_backup/<timestamp>/`, preserving
+  their paths relative to HOME. Existing local settings are kept. A second run
+  keeps installed tools and correct links and reports them as unchanged; updates
+  belong to `dotfiles update`. On Linux it also sets the login shell to zsh.
+- **`scripts/init-mac-personal.sh`** installs 40 casks, 43 formulae, and 17 App
+  Store apps via `mas`. Categories include development (Git, Python, Neovim,
+  VS Code, Docker Desktop, Xcode), terminals (Ghostty as the primary, plus iTerm2 and WezTerm), system
+  utilities (iStat Menus, Lunar, SauceCodePro Nerd Font), browsers, media, games,
+  and productivity apps. App Store examples include Bitwarden, WireGuard,
+  Pixelmator Pro, and Apple's productivity apps. App Store installs are skipped
+  when `CI` is set. Formulae and casks already installed are skipped.
+- **`scripts/init-mac-work.sh`** installs work Mac casks such as Postman,
+  Docker, VS Code, Zoom, and window/display utilities, plus supporting
+  formulae. Only a syntax fix has been applied so far; a work-machine inventory
+  and cleanup are pending, so its package list and legacy commands need review.
+- **`scripts/init-server.sh`** installs Docker from its signed apt repository
+  after checking the signing-key fingerprint. Arguments take precedence over
+  `SSH_PORT` and `SSH_ALLOWED_USER`, then interactive prompts. It validates the
+  port and existing non-root user, writes an sshd drop-in, and checks it with
+  `sshd -t`, restoring the previous drop-in if validation fails. Reloading is
+  manual. It also configures MOTD/neowofetch and generates a figlet banner through
+  a one-shot Alpine container, preserving an existing nonempty banner.
+- **`scripts/jit-sudo-init.sh`** configures Authelia-approved sudo; see
+  [JIT sudo setup](#jit-sudo-setup-scriptsjit-sudo-initsh) below.
+
+## Local, untracked settings
+
+The installer creates `extras.zsh` from `example.extras.zsh` once and links it as
+`~/.extras.zsh`. Edit it for host-specific settings; it is ignored by Git and
+never overwritten by the installer:
+
+```sh
+export PROMPT_ENGINE=p10k
+export WEATHER_LOCATION='<URL-encoded-location>'
+export DOTFILES_UPDATE_STALE_DAYS=14
 ```
-$ git clone https://github.com/marky421/dotfiles.git ~/.dotfiles && ~/.dotfiles/scripts/install.sh
-```
+
+Leave `WEATHER_LOCATION` unset or empty to use IP geolocation for the weather
+function. Set the reminder interval to a literal number of days.
+
+`~/.gitconfig.local` and `~/.gitconfig-work` are created once from
+`gitconfig.local.example` and `gitconfig-work.example`; existing files are never
+overwritten. The shared Git config includes `~/.gitconfig.local`, whose example
+uses the public noreply email. Enable and adapt its commented `includeIf` paths
+for work repositories, then replace `<work-email>` and configure the SSH signing
+key in `~/.gitconfig-work`. Keep real identities and paths in those local files.
+
+## Prompt
+
+Set `PROMPT_ENGINE=p10k` (the default) or `PROMPT_ENGINE=starship` in
+`~/.extras.zsh`, then start a new shell. Powerlevel10k uses `~/.p10k.zsh`;
+run `p10k configure` to customize it. Starship uses `~/.config/starship.toml`.
 
 ## Updating
 
-Run `dotfiles update` to update the dotfiles repo, Oh My Zsh, plugin/theme repos,
-packages (apt or Homebrew, including casks), and the SourceCodePro Nerd Font on
-Linux. Vim bundles stay at the commits pinned in the dotfiles repo. Dirty repos
-are skipped with a warning; errors make the command exit nonzero.
-If a failed submodule sync leaves the repo reported as dirty, fix the error and
-run `git -C ~/.dotfiles submodule update --init --recursive` before retrying.
+```sh
+dotfiles update --dry-run
+dotfiles update
+```
 
-Use `dotfiles update --dry-run` to preview changes. It may fetch Git metadata,
-but does not install anything or write the update timestamp. Package previews
-use existing package indexes. Replaced fonts are moved to
-`~/.dotfiles_backup/<timestamp>/fonts/`.
+The updater fast-forwards the dotfiles repo only, syncs its pinned Vim submodules,
+updates Oh My Zsh, and checks Git repos under `$ZSH_CUSTOM` plugins/themes
+(default `~/.oh-my-zsh/custom`). It also covers existing `~/.fzf`,
+`~/.fzf-git.sh`, and tmux plugin repos. Tagged checkouts advance
+to newer stable release tags; branch checkouts fast-forward their upstream.
+Dirty repos are skipped with a warning; errors produce a nonzero exit status.
 
-Interactive shells remind you after 14 days since the last successful update.
-Set a literal number, e.g. `export DOTFILES_UPDATE_STALE_DAYS=30`, in
-`~/.extras.zsh` to change that interval. The reminder reads this setting before
-Powerlevel10k's instant prompt; extras still execute in their normal load order.
+Homebrew formulae/casks or apt packages are upgraded. Direct release downloads
+are verified against the checksum file from the same release; currently this
+means the SourceCodePro Nerd Font on Linux. Replaced fonts go to
+`~/.dotfiles_backup/<timestamp>/fonts/`. Other CLI tools use the package manager.
+
+When everything is current, a second run says “nothing to do”. A non-dry run
+without errors records `~/.local/state/dotfiles/last-update` (even if something
+was skipped). Dry runs may fetch Git metadata and check release metadata, but do
+not install anything or write the timestamp; package previews use cached indexes.
+If submodule sync fails and leaves the repo dirty, resolve the error and run:
+
+```sh
+git -C "$HOME/.dotfiles" submodule update --init --recursive
+```
+
+Interactive shell startup prints a one-line reminder after 14 days since the
+recorded update, configurable with `DOTFILES_UPDATE_STALE_DAYS`. Startup makes no
+network request and asks no question; there is no reminder before the first
+recorded update. Oh My Zsh's own auto-update is disabled.
+
+## CI and contribution policy
+
+GitHub Actions runs four jobs:
+
+- **shellcheck:** checks Bash scripts and runs `zsh -n` on the shell config files.
+  The work Mac script is checked only for ShellCheck errors pending its cleanup.
+- **mac-install:** runs on `macos-latest`, bootstraps the personal package set
+  with App Store installs skipped, runs `install.sh` twice for idempotency,
+  and starts an interactive zsh.
+- **server-bootstrap:** uses a `debian:latest` container to run server setup,
+  installation twice, an update dry run, and sshd validation.
+- **gitleaks:** scans history using the default rules plus custom iStat Menus
+  license/settings-file detection in `.gitleaks.toml`. The scanner download is
+  verified against its release checksum file.
+
+`master` requires a pull request for changes, and force-pushes to `master` are
+blocked. PRs are merged with merge commits because squashing this stacked series
+of PRs produces a conflict in `.gitignore`. Commits must be signed (Verified).
+CI runs on every pull request but is not a required check yet.
+Keep contributions scoped, use placeholders for private host settings, and keep
+secrets and licenses out of the repo.
 
 ## JIT sudo setup (scripts/jit-sudo-init.sh)
 
@@ -115,3 +209,20 @@ sudo bash scripts/jit-sudo-init.sh https://auth.example.com alice
 Run `bash scripts/jit-sudo-init.sh --help` (or `-h`) to print usage.
 
 Backups of replaced files go to `/opt/jit-sudo-backups/<YYYYmmdd-HHMMSS>/` (root, mode 700).
+
+## Layout / file map
+
+| Path | Purpose |
+|---|---|
+| `scripts/` | Installers, Mac/server bootstrap, JIT sudo, and updater. |
+| `zshrc`, `env.zsh`, `aliases.zsh`, `functions.zsh`, `zlogout` | Shell startup, environment, shortcuts, functions, and logout. |
+| `example.extras.zsh` | Template for private host settings. |
+| `p10k.zsh`, `markspain.zsh-theme` | Powerlevel10k settings and the older custom theme. |
+| `gitconfig`, `gitconfig*.example` | Shared Git settings and local identity templates. |
+| `tmux.conf` | tmux settings and plugin configuration. |
+| `vim/`, `.gitmodules` | Vim config, Pathogen, and pinned plugin submodules. |
+| `config/` | Starship, Ghostty, fastfetch, and neofetch settings. |
+| `wezterm.lua` | Terminal configuration; Ghostty config lives under `config/ghostty/`. |
+| `bin/`, `lessfilter` | Shell helper and file previews for less/fzf. |
+| `.github/workflows/ci.yml` | CI checks and installation exercises. |
+| `.gitignore`, `.gitleaks.toml` | Local-file exclusions and secret-scanning rules. |
