@@ -60,11 +60,6 @@ Now is the time to copy ssh keys, verify they work via a separate session, and o
 $ git clone https://github.com/marky421/dotfiles.git ~/.dotfiles && ~/.dotfiles/scripts/install.sh
 ```
 
-If using ConEmu on windows, import the 'ConEmu_Mark_Spain.xml' file to get my configuration.
-This assume that the Source Code Variable fonts from Adobe (open source) have been installed.
-My ConEmu configuration uses zsh on wsl via bash! zsh is launched via bash in order to 
-get around an issue with colors when using vim, particularly when scrolling.
-
 ## JIT sudo setup (scripts/jit-sudo-init.sh)
 
 `scripts/jit-sudo-init.sh` sets up just-in-time (JIT) sudo for one user on a

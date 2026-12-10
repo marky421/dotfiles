@@ -1,6 +1,6 @@
 #!/bin/bash
 # ----------------------------------------------------------------------
-# ~/.dotfiles/scripts/init-mac.sh
+# ~/.dotfiles/scripts/init-mac-personal.sh
 # Mark Spain
 # ----------------------------------------------------------------------
 
@@ -28,16 +28,15 @@ echo "Installing homebrew casks..."
 brew install font-source-code-pro
 
 # install casks
-casks = (
-  alacritty
+casks=(
   appcleaner
-  arduino
+  arduino-ide
   battle-net
   bitwarden
   brave-browser
   chatgpt
   discord
-  docker
+  docker-desktop
   domzilla-caffeine
   drawio
   dropbox
@@ -45,7 +44,6 @@ casks = (
   google-chrome
   google-drive
   grandperspective
-  intellij-idea
   iterm2
   istat-menus
   league-of-legends
@@ -67,8 +65,8 @@ casks = (
   wezterm
 )
 
-for cask in ${casks[*]}; do
-  brew install --cask $cask
+for cask in "${casks[@]}"; do
+  brew install --cask "$cask"
 done
 
 echo "Finished installing brews/casks"
@@ -76,7 +74,7 @@ echo "Finished installing brews/casks"
 # cleanup
 # --------------------------------------
 echo "Cleaning up..."
-brew update && brew cleanup && brew cask cleanup
+brew update && brew cleanup
 echo "Finished cleaning up"
 echo ""
 
