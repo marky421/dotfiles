@@ -8,13 +8,11 @@ Bootstrap scripts cover macOS with Homebrew and Debian/Ubuntu servers.
 
 ### macOS
 
-Install Homebrew first and make sure `brew` is on your PATH. Then:
-
 ```sh
 git clone --recurse-submodules https://github.com/marky421/dotfiles.git "$HOME/.dotfiles"
-bash "$HOME/.dotfiles/scripts/init-mac-personal.sh"
-# For a work Mac, use init-mac-work.sh instead (see its limitations below).
 bash "$HOME/.dotfiles/scripts/install.sh"
+# For a work Mac, use init-mac-work.sh instead (see its limitations below).
+bash "$HOME/.dotfiles/scripts/init-mac-personal.sh"
 ```
 
 Log out and back in. The personal bootstrap's App Store installs require an
@@ -37,6 +35,7 @@ ssh '<user>@<server-address>'
 
 # On the server, logged in as that user:
 git clone --recurse-submodules https://github.com/marky421/dotfiles.git "$HOME/.dotfiles"
+bash "$HOME/.dotfiles/scripts/install.sh"
 bash "$HOME/.dotfiles/scripts/init-server.sh" '<ssh-port>' '<user>'
 # Alternatively, use environment variables:
 # SSH_PORT='<ssh-port>' SSH_ALLOWED_USER='<user>' bash "$HOME/.dotfiles/scripts/init-server.sh"
@@ -47,9 +46,6 @@ sudo sshd -t && sudo systemctl reload ssh
 
 # From a SECOND terminal on your laptop, test key-based login:
 ssh -p '<ssh-port>' '<user>@<server-address>'
-
-# Only after that succeeds, on the server:
-bash "$HOME/.dotfiles/scripts/install.sh"
 ```
 
 Then log out and back in. The server script disables root and password SSH
@@ -157,11 +153,11 @@ GitHub Actions runs four jobs:
 
 - **shellcheck:** checks Bash scripts and runs `zsh -n` on the shell config files.
   The work Mac script is checked only for ShellCheck errors pending its cleanup.
-- **mac-install:** runs on `macos-latest`, bootstraps the personal package set
-  with App Store installs skipped, runs `install.sh` twice for idempotency,
-  and starts an interactive zsh.
-- **server-bootstrap:** uses a `debian:latest` container to run server setup,
-  installation twice, an update dry run, and sshd validation.
+- **mac-install:** runs on `macos-latest`, runs `install.sh` first (twice for
+  idempotency), then bootstraps the personal package set with App Store installs
+  skipped, and starts an interactive zsh.
+- **server-bootstrap:** uses a `debian:latest` container to run installation first
+  (twice), then server setup, an update dry run, and sshd validation.
 - **gitleaks:** scans history using the default rules plus custom iStat Menus
   license/settings-file detection in `.gitleaks.toml`. The scanner download is
   verified against its release checksum file.
