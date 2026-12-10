@@ -60,7 +60,7 @@ jobs:
       - run: |
           rsync -a dotfiles/ /home/tester/.dotfiles/
           chown -R tester: /home/tester/.dotfiles
-          su - tester -c 'bash ~/.dotfiles/scripts/init-server.sh'
+          su - tester -c 'bash ~/.dotfiles/scripts/init-server.sh 2222 tester'
           su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
           su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
       - run: |

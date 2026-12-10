@@ -2,7 +2,7 @@
 
 This repository contains my custom dotfiles. The included setup script creates
 symlinks from your home directory (wherever `$HOME` points) to the files
-located in `~/dotfiles`.
+located in `~/.dotfiles`.
 
 The setup script will back up your existing dotfiles to `~/dotfiles_old` if you
 have any dotfiles of the same name as the symlinks being created.
@@ -20,39 +20,39 @@ simply log out and back in for the changes to take effect.
 Here's a quick breakdown of what happens when you run the setup script:
 
 1. Back up any existing dotfiles in your home directory to `~/dotfiles_old`
-2. Create symlinks to the dotfiles in `~/dotfiles` in your home directory
+2. Create symlinks to the dotfiles in `~/.dotfiles` in your home directory
 3. Clone my fork of the `oh-my-zsh` repository from GitHub (to use with `zsh`)
 4. Check to see if `zsh` is installed and try to install it if it isn't
 5. If zsh is installed, execute `chsh -s` to set it as the default shell
 
 ## Prerequisites
 
-Install sudo and git in order to clone this repo and run the server initialization script (scripts/init-server.sh). It would also be a good time to harden the ssh configuration.
+Use the generic bootstrap below for a fresh Debian server. Replace the placeholders
+with your per-host values from a private runbook.
 
-```
-# become root, install sudo and git, and add mark to the sudo group
-$ su -
-$ apt install sudo git
-$ usermod -aG mark sudo
-```
+```bash
+# 1. As root on the fresh server (console or provider shell)
+apt update && apt install -y sudo git curl
+adduser <user>                # only if the user does not exist yet
+usermod -aG sudo <user>
 
-```
-# harden ssh config
-$ sudo tee -a /etc/ssh/sshd_config.d/hardened.conf > /dev/null <<EOT
-# $(hostname)-specific ssh configuration
-PrintMotd no
-PrintLastLog no
-AddressFamily inet
-PermitRootLogin no
-PasswordAuthentication no
-AllowUsers mark
-AllowAgentForwarding yes
-AllowTcpForwarding yes
-EOT
-$ sudo chmod 644 /etc/ssh/sshd_config.d/hardened.conf
-```
+# 2. From your laptop, while password login on port 22 still works
+ssh-copy-id <user>@<server-address>
 
-Now is the time to copy ssh keys, verify they work via a separate session, and only then restart the system. Do NOT restart before copying ssh keys! Otherwise the hardened ssh config  will prevent remote login. If you end your session before copying ssh keys then you will need physical access to this machine in order to login.
+# 3. Log in as <user>, then clone over https and run the server script
+git clone https://github.com/marky421/dotfiles.git ~/.dotfiles
+~/.dotfiles/scripts/init-server.sh <ssh-port> <user>
+#   or:  SSH_PORT=<ssh-port> SSH_ALLOWED_USER=<user> ~/.dotfiles/scripts/init-server.sh
+#   or:  run it with no arguments and answer the prompts
+
+# 4. Keep this session open. Check the config, reload sshd, test from a SECOND terminal
+sudo sshd -t && sudo systemctl reload ssh
+ssh -p <ssh-port> <user>@<server-address>
+
+# 5. Only after step 4 works
+~/.dotfiles/scripts/install.sh
+# then log out and back in
+```
 
 ## Installation
 
