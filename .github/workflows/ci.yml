@@ -38,9 +38,9 @@ jobs:
           path: .dotfiles
           submodules: recursive
       - run: rsync -a .dotfiles/ ~/.dotfiles/
-      - run: bash ~/.dotfiles/scripts/init-mac-personal.sh
       - run: bash ~/.dotfiles/scripts/install.sh
       - run: bash ~/.dotfiles/scripts/install.sh # second run must change nothing
+      - run: bash ~/.dotfiles/scripts/init-mac-personal.sh
       - run: zsh -ic 'echo ok'
 
   server-bootstrap:
@@ -60,9 +60,9 @@ jobs:
       - run: |
           rsync -a dotfiles/ /home/tester/.dotfiles/
           chown -R tester: /home/tester/.dotfiles
+          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
+          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
           su - tester -c 'bash ~/.dotfiles/scripts/init-server.sh 2222 tester'
-          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
-          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
           su - tester -c 'bash ~/.dotfiles/scripts/update.sh --dry-run'
       - run: |
           mkdir -p /run/sshd
