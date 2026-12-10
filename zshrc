@@ -3,18 +3,12 @@
 # Mark Spain
 # ----------------------------------------------------------------------
 
+[[ -r $HOME/.extras.zsh ]] && source $HOME/.extras.zsh   # host-specific, git-ignored
+
 # No output after the instant prompt, and no reminder until the first update.
 if [[ -o interactive && -r "$HOME/.local/state/dotfiles/last-update" ]]; then
   () {
-    local last_update stale_days="${DOTFILES_UPDATE_STALE_DAYS:-14}" days line
-    local setting_re="^[[:space:]]*(export[[:space:]]+)?DOTFILES_UPDATE_STALE_DAYS=['\"]?([0-9]+)['\"]?[[:space:]]*(#.*)?$"
-    # Read a literal setting without executing host extras twice or changing
-    # their normal (late) load order. Expressions still work via the environment.
-    if [[ -r "$HOME/.extras.zsh" ]]; then
-      while IFS= read -r line || [[ -n $line ]]; do
-        if [[ $line =~ $setting_re ]]; then stale_days=$match[2]; fi
-      done < "$HOME/.extras.zsh"
-    fi
+    local last_update stale_days="${DOTFILES_UPDATE_STALE_DAYS:-14}" days
     last_update=$(< "$HOME/.local/state/dotfiles/last-update")
     # Validate before arithmetic; malformed state/settings must not break startup.
     [[ $last_update == <-> && $stale_days == <-> ]] || return 0
@@ -26,12 +20,19 @@ if [[ -o interactive && -r "$HOME/.local/state/dotfiles/last-update" ]]; then
   }
 fi
 
+: ${PROMPT_ENGINE:=p10k}                                 # p10k (default) | starship
+
+case $PROMPT_ENGINE in
+  starship) ZSH_THEME="" ;;
+  *)        ZSH_THEME=powerlevel10k/powerlevel10k ;;
+esac
+
 # activate powerlevel10k instant prompt
 # --------------------------------------
 # Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
 # Initialization code that may require console input (password prompts, [y/n]
 # confirmations, etc.) must go above this block; everything else may go below.
-if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+if [[ $PROMPT_ENGINE == p10k && -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
 
@@ -42,7 +43,6 @@ export ZSH="$HOME/.oh-my-zsh"
 # set the theme
 # --------------------------------------
 #ZSH_THEME=markspain
-ZSH_THEME=powerlevel10k/powerlevel10k
 
 # OMZ update configuration
 # --------------------------------------
@@ -174,18 +174,15 @@ test -e "${HOME}/.iterm2_shell_integration.zsh" && source "${HOME}/.iterm2_shell
 # load functions
 [[ -a $HOME/.functions.zsh ]] && source $HOME/.functions.zsh
 
-# load extras file
-[[ -a $HOME/.extras.zsh ]] && source $HOME/.extras.zsh
-
 # load nvm
 [[ -a $NVM_DIR/nvm.sh ]] && source $NVM_DIR/nvm.sh # This loads nvm
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 
-# initialize starship
+# initialize the selected prompt
 # --------------------------------------
-[[ ! -v ZSH_THEME ]] && eval "$(starship init zsh)"
-
-# initialize powerlevel10k
-# --------------------------------------
-# To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
-[[ ! -f $HOME/.p10k.zsh ]] || source $HOME/.p10k.zsh
+# To customize p10k, run `p10k configure` or edit ~/.p10k.zsh.
+if [[ $PROMPT_ENGINE == starship ]] && (( $+commands[starship] )); then
+  eval "$(starship init zsh)"
+else
+  [[ -f $HOME/.p10k.zsh ]] && source $HOME/.p10k.zsh
+fi
