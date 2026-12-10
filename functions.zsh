@@ -71,10 +71,10 @@ weather() {
   # if current number of terminal columns is greater or equal to 126
   if [[ $(tput cols) -ge 126 ]]; then
     # motd script version (long) (>= 126 cols)
-    curl -m 10 'wttr.in/<location>?u1qF'
+    curl -m 10 "https://wttr.in/${WEATHER_LOCATION:-}?u1qF"
   else
     # motd script version (short)
-    curl -m 10 'wttr.in/<location>?u1qFn'
+    curl -m 10 "https://wttr.in/${WEATHER_LOCATION:-}?u1qFn"
   fi
 }
 

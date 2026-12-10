@@ -10,3 +10,5 @@
 # 
 # --------------------------------------
 
+# Weather location must be URL-encoded; unset or empty uses IP geolocation.
+# export WEATHER_LOCATION="Paris"
