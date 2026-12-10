@@ -58,12 +58,5 @@
 [protocol]
   version = 2
 
-[credential]
-  credentialStore = gpg
-	helper = 
-	helper = /usr/local/share/gcm-core/git-credential-manager
-[credential "https://dev.azure.com"]
-	useHttpPath = true
-
 [include]
   path = ~/.gitconfig.local
