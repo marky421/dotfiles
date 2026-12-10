@@ -63,6 +63,7 @@ jobs:
           su - tester -c 'bash ~/.dotfiles/scripts/init-server.sh 2222 tester'
           su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
           su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
+          su - tester -c 'bash ~/.dotfiles/scripts/update.sh --dry-run'
       - run: |
           mkdir -p /run/sshd
           /usr/sbin/sshd -t

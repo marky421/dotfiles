@@ -12,3 +12,6 @@
 
 # Weather location must be URL-encoded; unset or empty uses IP geolocation.
 # export WEATHER_LOCATION="Paris"
+
+# Days before the interactive shell suggests running dotfiles update.
+# export DOTFILES_UPDATE_STALE_DAYS=14

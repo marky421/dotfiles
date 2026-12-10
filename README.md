@@ -60,6 +60,25 @@ ssh -p <ssh-port> <user>@<server-address>
 $ git clone https://github.com/marky421/dotfiles.git ~/.dotfiles && ~/.dotfiles/scripts/install.sh
 ```
 
+## Updating
+
+Run `dotfiles update` to update the dotfiles repo, Oh My Zsh, plugin/theme repos,
+packages (apt or Homebrew, including casks), and the SourceCodePro Nerd Font on
+Linux. Vim bundles stay at the commits pinned in the dotfiles repo. Dirty repos
+are skipped with a warning; errors make the command exit nonzero.
+If a failed submodule sync leaves the repo reported as dirty, fix the error and
+run `git -C ~/.dotfiles submodule update --init --recursive` before retrying.
+
+Use `dotfiles update --dry-run` to preview changes. It may fetch Git metadata,
+but does not install anything or write the update timestamp. Package previews
+use existing package indexes. Replaced fonts are moved to
+`~/.dotfiles_backup/<timestamp>/fonts/`.
+
+Interactive shells remind you after 14 days since the last successful update.
+Set a literal number, e.g. `export DOTFILES_UPDATE_STALE_DAYS=30`, in
+`~/.extras.zsh` to change that interval. The reminder reads this setting before
+Powerlevel10k's instant prompt; extras still execute in their normal load order.
+
 ## JIT sudo setup (scripts/jit-sudo-init.sh)
 
 `scripts/jit-sudo-init.sh` sets up just-in-time (JIT) sudo for one user on a

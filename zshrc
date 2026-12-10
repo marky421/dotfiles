@@ -3,6 +3,29 @@
 # Mark Spain
 # ----------------------------------------------------------------------
 
+# No output after the instant prompt, and no reminder until the first update.
+if [[ -o interactive && -r "$HOME/.local/state/dotfiles/last-update" ]]; then
+  () {
+    local last_update stale_days="${DOTFILES_UPDATE_STALE_DAYS:-14}" days line
+    local setting_re="^[[:space:]]*(export[[:space:]]+)?DOTFILES_UPDATE_STALE_DAYS=['\"]?([0-9]+)['\"]?[[:space:]]*(#.*)?$"
+    # Read a literal setting without executing host extras twice or changing
+    # their normal (late) load order. Expressions still work via the environment.
+    if [[ -r "$HOME/.extras.zsh" ]]; then
+      while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line =~ $setting_re ]]; then stale_days=$match[2]; fi
+      done < "$HOME/.extras.zsh"
+    fi
+    last_update=$(< "$HOME/.local/state/dotfiles/last-update")
+    # Validate before arithmetic; malformed state/settings must not break startup.
+    [[ $last_update == <-> && $stale_days == <-> ]] || return 0
+    zmodload zsh/datetime || return 0
+    days=$(( (EPOCHSECONDS - 10#$last_update) / 86400 ))
+    if (( EPOCHSECONDS - 10#$last_update > 10#$stale_days * 86400 )); then
+      print -r -- "dotfiles last updated $days days ago — run: dotfiles update"
+    fi
+  }
+fi
+
 # activate powerlevel10k instant prompt
 # --------------------------------------
 # Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
@@ -23,8 +46,7 @@ ZSH_THEME=powerlevel10k/powerlevel10k
 
 # OMZ update configuration
 # --------------------------------------
-zstyle ':omz:update' mode reminder
-zstyle ':omz:update' frequency 13
+zstyle ':omz:update' mode disabled
 
 # Uncomment the following line to display red dots whilst waiting for completion.
 # You can also set it to another string to have that shown instead of the default red dots.
@@ -42,7 +64,7 @@ DISABLE_UNTRACKED_FILES_DIRTY="true"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(colored-man-pages command-not-found common-aliases docker poetry sudo fzf fzf-tab fast-syntax-highlighting ohmyzsh-full-autoupdate zsh-autosuggestions)
+plugins=(colored-man-pages command-not-found common-aliases docker poetry sudo fzf fzf-tab fast-syntax-highlighting zsh-autosuggestions)
 
 # history setup
 # --------------------------------------
