@@ -6,35 +6,61 @@ dir=$HOME/.dotfiles       # dotfiles directory
 
 # install docker
 # --------------------------------------
+install_docker() (
+  local tmp fingerprint ID VERSION_CODENAME
+  local DOCKER_KEY_FPR="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  case "$ID" in
+    debian|ubuntu) ;;
+    *) echo "Skipping Docker: unsupported OS ID: $ID" >&2; exit 1 ;;
+  esac
+  if [[ ! $VERSION_CODENAME =~ ^[a-z0-9-]+$ ]]; then
+    echo "Skipping Docker: missing or invalid OS codename." >&2
+    exit 1
+  fi
+  sudo apt update || exit 1
+  sudo apt install -y ca-certificates curl gnupg || exit 1
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL --proto '=https' --proto-redir '=https' \
+    "https://download.docker.com/linux/$ID/gpg" -o "$tmp/docker.asc" || exit 1
+  fingerprint=$(gpg --batch --show-keys --with-colons "$tmp/docker.asc" |
+    awk -F: '$1 == "fpr" {print $10; exit}') || exit 1
+  if [[ $fingerprint != "$DOCKER_KEY_FPR" ]]; then
+    echo "Skipping Docker: Docker key fingerprint mismatch." >&2
+    exit 1
+  fi
+  sudo install -m 0755 -d /etc/apt/keyrings || exit 1
+  sudo install -m 0644 "$tmp/docker.asc" /etc/apt/keyrings/docker.asc || exit 1
+  sudo chmod a+r /etc/apt/keyrings/docker.asc || exit 1
+  sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null <<EOT || exit 1
+Types: deb
+URIs: https://download.docker.com/linux/$ID/
+Suites: $VERSION_CODENAME
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOT
+  sudo apt update || exit 1
+  sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+)
+
 if dpkg -s docker-ce 2>/dev/null | grep -q '^Status: install ok installed$'; then
   echo "docker-ce already installed (no changes)"
 else
-  sudo apt update
-  sudo apt install -y ca-certificates curl gnupg
-  sudo mkdir -m 0755 -p /etc/apt/keyrings
-  # PR D replaces this key form; --yes prevents prompting on reruns.
-  curl -fsSL https://download.docker.com/linux/debian/gpg | sudo gpg --yes --dearmor -o /etc/apt/keyrings/docker.gpg
-  # VERSION_CODENAME is provided by the host OS.
-  # shellcheck source=/dev/null
-  echo "\
-Types: deb
-URIs: https://download.docker.com/linux/debian/
-Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
-Components: stable
-Signed-By: /etc/apt/keyrings/docker.gpg" | \
-  sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null
-  sudo apt update
-  sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || exit 1
+  install_docker || echo "Docker installation skipped or failed; continuing." >&2
 fi
-if [[ " $(id -nG "$USER") " != *" docker "* ]]; then
-  sudo usermod -aG docker "$USER" || exit 1
-else
-  echo "User already in docker group (no changes)"
+if command -v docker >/dev/null 2>&1; then
+  if [[ " $(id -nG "$USER") " != *" docker "* ]]; then
+    sudo usermod -aG docker "$USER" || exit 1
+  else
+    echo "User already in docker group (no changes)"
+  fi
 fi
 
 # configure docker completions for zsh
 # --------------------------------------
-if [[ -d $HOME/.oh-my-zsh/plugins/docker ]]; then
+if command -v docker >/dev/null 2>&1 && [[ -d $HOME/.oh-my-zsh/plugins/docker ]]; then
   docker completion zsh > "$HOME/.oh-my-zsh/plugins/docker/_docker"
 fi
 

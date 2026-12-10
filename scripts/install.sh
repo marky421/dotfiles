@@ -58,7 +58,7 @@ link_into_place() { # link_into_place <src-path> <dst-path>
     backup_existing "$dst" || return 1
   fi
   mkdir -p "$(dirname "$dst")" || return 1
-  ln -s -- "$src" "$dst" || return 1
+  ln -sfn -- "$src" "$dst" || return 1
   links_created=$((links_created + 1))
   echo "linked:    $dst"
 }
@@ -67,13 +67,149 @@ link_dotfile() {
   link_into_place "$dir/$1" "$HOME/.$1"
 }
 
+# Install only missing packages; upgrades belong to the update script.
+install_packages() {
+  local package
+  local missing=()
+  for package in "$@"; do
+    if [[ $OS == Linux ]]; then
+      if [[ $(dpkg-query -W -f='${Status}' "$package" 2>/dev/null) == 'install ok installed' ]]; then
+        echo "$package already installed (no changes)"
+        continue
+      fi
+    elif brew list --formula --versions "$package" >/dev/null 2>&1; then
+      echo "$package already installed (no changes)"
+      continue
+    fi
+    missing+=("$package")
+  done
+  if (( ${#missing[@]} )); then
+    if [[ $OS == Linux ]]; then
+      sudo apt install -y "${missing[@]}"
+    else
+      brew install "${missing[@]}"
+    fi
+  fi
+}
+
+# Refuse redirects to an insecure protocol as well as insecure starting URLs.
+curl_https() {
+  curl --proto '=https' --proto-redir '=https' "$@"
+}
+
+# no published signatures; https and GitHub only.
+clone_latest() {
+  local url="$1" destination="$2" tags tag=""
+  if [[ -e $destination || -L $destination ]]; then
+    echo "Keeping existing $destination (no changes)"
+    return 0
+  fi
+  case "$url" in
+    https://github.com/*) ;;
+    *) echo "Refusing clone outside https GitHub: $url" >&2; return 1 ;;
+  esac
+  # Only these projects use release tags; the other plugins follow their default branch.
+  case "$url" in
+    https://github.com/romkatv/powerlevel10k*|https://github.com/Aloxaf/fzf-tab*)
+      tags=$(git ls-remote --tags --refs --sort=-v:refname "$url") || return 1
+      tag=$(printf '%s\n' "$tags" | awk '{sub("refs/tags/", "", $2); print $2}' |
+        grep -E '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$' | head -1)
+      ;;
+  esac
+  if [[ -n $tag ]]; then
+    git clone --depth 1 --branch "$tag" "$url" "$destination"
+  else
+    git clone --depth 1 "$url" "$destination"
+  fi
+}
+
+install_homebrew() (
+  local tmp
+  tmp=$(mktemp) || exit 1
+  trap 'rm -f "$tmp"' EXIT
+  # no published check; official Homebrew installer, https only.
+  curl_https -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$tmp" || exit 1
+  /bin/bash "$tmp"
+)
+
+install_oh_my_zsh() (
+  local tmp
+  tmp=$(mktemp) || exit 1
+  trap 'rm -f "$tmp"' EXIT
+  # no checksum or signature published; https only.
+  curl_https -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh -o "$tmp" || exit 1
+  KEEP_ZSHRC=yes RUNZSH=no CHSH=no sh "$tmp" --unattended
+)
+
+install_speedtest() (
+  local tmp fingerprint ID VERSION_CODENAME
+  local keyring=/etc/apt/keyrings/ookla_speedtest-cli-archive-keyring.gpg
+  local source_list=/etc/apt/sources.list.d/ookla_speedtest-cli.list
+  local OOKLA_KEY_FPR="C525F88FCF3A7E56CE2CF59131EB3981E723ACAA"
+  if command -v speedtest >/dev/null 2>&1; then
+    echo "speedtest already installed (no changes)"
+    exit 0
+  fi
+  if [[ -f $keyring && -f $source_list ]]; then
+    echo "Ookla repository already configured (no changes)"
+  else
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    if [[ ! $ID =~ ^[a-z0-9-]+$ || ! $VERSION_CODENAME =~ ^[a-z0-9-]+$ ]]; then
+      echo "Skipping speedtest: missing or invalid OS ID/codename." >&2
+      exit 1
+    fi
+    tmp=$(mktemp -d) || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    curl_https -fsSL https://packagecloud.io/ookla/speedtest-cli/gpgkey -o "$tmp/key.asc" || exit 1
+    fingerprint=$(gpg --batch --show-keys --with-colons "$tmp/key.asc" |
+      awk -F: '$1 == "fpr" {print $10; exit}') || exit 1
+    if [[ $fingerprint != "$OOKLA_KEY_FPR" ]]; then
+      echo "Skipping speedtest: Ookla key fingerprint mismatch." >&2
+      exit 1
+    fi
+    gpg --batch --dearmor -o "$tmp/key.gpg" "$tmp/key.asc" || exit 1
+    sudo install -m 0755 -d /etc/apt/keyrings || exit 1
+    sudo install -m 0644 "$tmp/key.gpg" "$keyring" || exit 1
+    printf 'deb [signed-by=%s] https://packagecloud.io/ookla/speedtest-cli/%s/ %s main\n' \
+      "$keyring" "$ID" "$VERSION_CODENAME" | sudo tee "$source_list" >/dev/null || exit 1
+    sudo apt update || exit 1
+  fi
+  install_packages speedtest
+)
+
+install_nerd_font() (
+  local tmp release_url tag download_url
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  release_url=$(curl_https -fsSLI -o /dev/null -w '%{url_effective}' \
+    https://github.com/ryanoasis/nerd-fonts/releases/latest) || exit 1
+  tag=${release_url##*/}
+  if [[ ! $tag =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Cannot resolve the latest Nerd Fonts release tag." >&2
+    exit 1
+  fi
+  # Resolve latest once so SourceCodePro.zip and SHA-256.txt are from the same release.
+  download_url="https://github.com/ryanoasis/nerd-fonts/releases/download/$tag"
+  curl_https -fsSL "$download_url/SourceCodePro.zip" -o "$tmp/SourceCodePro.zip" || exit 1
+  curl_https -fsSL "$download_url/SHA-256.txt" -o "$tmp/SHA-256.txt" || exit 1
+  cd "$tmp" || exit 1
+  set -o pipefail
+  grep -E ' [*]?SourceCodePro\.zip$' SHA-256.txt | sha256sum -c - >/dev/null || exit 1
+  mkdir -p "$font_dir" || exit 1
+  unzip -oq SourceCodePro.zip -d "$font_dir" || exit 1
+  fc-cache -f || exit 1
+  mkdir -p "$HOME/.local/state/dotfiles" || exit 1
+  printf '%s\n' "$tag" > "$HOME/.local/state/dotfiles/nerd-font-version"
+)
+
 # install homebrew if on Mac
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
   echo "Checking for homebrew..."
   if [[ ! -a /opt/homebrew/bin/brew ]]; then
     echo "Installing homebrew..."
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    install_homebrew || exit 1
     eval "$(/opt/homebrew/bin/brew shellenv)"
     echo "Finished installing homebrew"
   else
@@ -81,91 +217,48 @@ if [[ $OS == Darwin ]]; then
   fi
 fi
 
-# update linux packages before installing new things
+# refresh linux package indexes before installing missing packages
 # --------------------------------------
 if [[ $OS == Linux ]]; then
   sudo apt update
-  sudo apt upgrade -y
 fi
 
 # install os-agnostic packages
 # --------------------------------------
 packages=(zsh vim htop file ncdu curl wget gpg inxi jq tmux tree bat chafa exiftool btop)
-# install using homebrew or apt dpending on OS
-[[ $OS == Darwin ]] && brew install "${packages[@]}"
-[[ $OS == Linux  ]] && sudo apt install -y "${packages[@]}"
+# install using homebrew or apt depending on OS
+install_packages "${packages[@]}" || exit 1
 
 # install linux-specific packages
 # --------------------------------------
 if [[ $OS == Linux ]]; then
-  linux_packages=(lsb-release apt-transport-https fontconfig ca-certificates libcap2-bin pass gpg unzip neowofetch)
-  sudo apt install -y "${linux_packages[@]}"
+  linux_packages=(lsb-release apt-transport-https fontconfig ca-certificates libcap2-bin pass gpg unzip neowofetch eza zoxide starship fd-find fastfetch fzf)
+  install_packages "${linux_packages[@]}" || exit 1
 
-  # install speedtest cli
-  curl -s https://packagecloud.io/install/repositories/ookla/speedtest-cli/script.deb.sh | sudo bash
-  sudo apt install -y speedtest
+  # Repository verification failures skip speedtest without stopping the dotfiles install.
+  install_speedtest || echo "Speedtest installation skipped or failed; continuing." >&2
 
-  # install eza
-  sudo mkdir -p /etc/apt/keyrings
-  wget -qO- https://raw.githubusercontent.com/eza-community/eza/main/deb.asc | sudo gpg --dearmor -o /etc/apt/keyrings/gierens.gpg
-  echo "\
-Types: deb
-URIs: http://deb.gierens.de/
-Suites: stable
-Components: main
-Signed-By: /etc/apt/keyrings/gierens.gpg
-" | sudo tee /etc/apt/sources.list.d/gierens.sources
-  sudo chmod 644 /etc/apt/keyrings/gierens.gpg /etc/apt/sources.list.d/gierens.sources
-  sudo apt update
-  sudo apt install -y eza
-
-  # symlink bat -> batcat if on Linux
-  mkdir -p "$HOME/.local/bin"
-  ln -sfn /usr/bin/batcat "$HOME/.local/bin/bat"
-
-  # install zoxide
-  if ! command -v zoxide >/dev/null 2>&1; then
-    curl -sSfL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh
-  else
-    echo "zoxide already installed (no changes)"
-  fi
-
-  # source functions so the install functions are available
-  # Functions are supplied by the dotfiles checkout.
-  # shellcheck source=/dev/null
-  source "$dir/functions.zsh" || exit 1
-  
-  # install fastfetch
-  update_fastfetch
-
-  # install fd
-  update_fd
-
+  link_into_place /usr/bin/batcat "$HOME/.local/bin/bat" || exit 1
+  link_into_place /usr/bin/fdfind "$HOME/.local/bin/fd" || exit 1
 fi
 
 # install Mac-specific packages
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
-  mac_packages=(bash-completion@2 cowsay eza fastfetch fd fortune gh hyfetch p7zip pianobar pipx python3 pyenv zoxide)
-  brew install "${mac_packages[@]}"
+  mac_packages=(bash-completion@2 cowsay eza fastfetch fd fortune gh hyfetch p7zip pianobar pipx python3 pyenv zoxide fzf starship)
+  install_packages "${mac_packages[@]}" || exit 1
 
   # install speedtest cli
   brew tap teamookla/speedtest
-  brew update
-  if ! brew list --versions speedtest >/dev/null 2>&1; then
-    brew install speedtest
-  else
-    echo "speedtest already installed (no changes)"
-  fi
+  install_packages speedtest || exit 1
 
   # install cloudflare speedtest cli
   brew tap validatedev/tap
-  brew update
-  brew install cloudflare-speed-cli
+  install_packages cloudflare-speed-cli || exit 1
 
   # install java 
   if [[ $(java -version 2>&1) != *openjdk* ]]; then
-    brew install java
+    install_packages java || exit 1
     if ! [[ -e /Library/Java/JavaVirtualMachines/openjdk.jdk || -L /Library/Java/JavaVirtualMachines/openjdk.jdk ]]; then
       sudo ln -sfn /opt/homebrew/opt/openjdk/libexec/openjdk.jdk /Library/Java/JavaVirtualMachines/openjdk.jdk
     fi
@@ -188,37 +281,25 @@ fi
 mkdir -p "$HOME/.config/fastfetch"
 cp -Rn "$dir/config/fastfetch/." "$HOME/.config/fastfetch/"
 
-# install fzf
+# install fzf-git (no releases; follow the default branch)
 # --------------------------------------
-if [[ ! -d "$HOME/.fzf" ]]; then
-  git clone --depth 1 https://github.com/junegunn/fzf.git "$HOME/.fzf" || exit 1
-  "$HOME/.fzf/install" --all --key-bindings --completion --no-update-rc --no-bash --no-zsh --no-fish || exit 1
-else
-  echo "Keeping existing $HOME/.fzf (no changes)"
-fi
-
-# install fzf-git
-# --------------------------------------
-if [[ ! -d "$HOME/.fzf-git.sh" ]]; then
-  git clone --depth 1 https://github.com/junegunn/fzf-git.sh "$HOME/.fzf-git.sh" || exit 1
-else
-  echo "Keeping existing $HOME/.fzf-git.sh (no changes)"
-fi
+clone_latest https://github.com/junegunn/fzf-git.sh "$HOME/.fzf-git.sh" || exit 1
 
 # install nerd font (SauceCodePro -- derived from Source-Code-Pro)
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
-  brew install --cask font-sauce-code-pro-nerd-font
+  if brew list --cask --versions font-sauce-code-pro-nerd-font >/dev/null 2>&1; then
+    echo "SauceCodePro font already installed (no changes)"
+  else
+    brew install --cask font-sauce-code-pro-nerd-font || exit 1
+  fi
 fi
 if [[ $OS == Linux ]]; then
   font_dir="$HOME/.local/share/fonts"
   if compgen -G "$font_dir/*SauceCodePro*" >/dev/null; then
     echo "SauceCodePro font already installed (no changes)"
   else
-    mkdir -p "$font_dir" || exit 1
-    wget -P "$font_dir" https://github.com/ryanoasis/nerd-fonts/releases/latest/download/SourceCodePro.zip &&
-      unzip -oq "$font_dir/SourceCodePro.zip" -d "$font_dir" &&
-      fc-cache -fv || exit 1
+    install_nerd_font || exit 1
   fi
 fi
 
@@ -241,30 +322,14 @@ fi
 # install zsh plugins
 # --------------------------------------
 if [[ ! -d $HOME/.oh-my-zsh ]]; then
-  sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+  install_oh_my_zsh || exit 1
 else
   echo "Oh My Zsh already installed (no changes)"
 fi
-if [[ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fast-syntax-highlighting" ]]; then
-  git clone https://github.com/zdharma-continuum/fast-syntax-highlighting.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fast-syntax-highlighting" || exit 1
-else
-  echo "Keeping existing ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fast-syntax-highlighting (no changes)"
-fi
-if [[ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" ]]; then
-  git clone https://github.com/zsh-users/zsh-autosuggestions "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" || exit 1
-else
-  echo "Keeping existing ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions (no changes)"
-fi
-if [[ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/ohmyzsh-full-autoupdate" ]]; then
-  git clone https://github.com/Pilaton/OhMyZsh-full-autoupdate.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/ohmyzsh-full-autoupdate" || exit 1
-else
-  echo "Keeping existing ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/ohmyzsh-full-autoupdate (no changes)"
-fi
-if [[ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fzf-tab" ]]; then
-  git clone https://github.com/Aloxaf/fzf-tab "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fzf-tab" || exit 1
-else
-  echo "Keeping existing ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fzf-tab (no changes)"
-fi
+clone_latest https://github.com/zdharma-continuum/fast-syntax-highlighting.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fast-syntax-highlighting" || exit 1
+clone_latest https://github.com/zsh-users/zsh-autosuggestions "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" || exit 1
+clone_latest https://github.com/Pilaton/OhMyZsh-full-autoupdate.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/ohmyzsh-full-autoupdate" || exit 1
+clone_latest https://github.com/Aloxaf/fzf-tab "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/fzf-tab" || exit 1
 
 # install themes
 # --------------------------------------
@@ -275,22 +340,10 @@ if ! cmp -s "$dir/markspain.zsh-theme" "$theme_dir/markspain.zsh-theme"; then
   cp "$dir/markspain.zsh-theme" "$theme_dir/markspain.zsh-theme" || exit 1
 fi
 # install powerlevel10k
-if [[ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k" ]]; then
-  git clone --depth=1 https://github.com/romkatv/powerlevel10k.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k" || exit 1
-else
-  echo "Keeping existing ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k (no changes)"
-fi
+clone_latest https://github.com/romkatv/powerlevel10k.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k" || exit 1
 
-# install starship
+# configure starship (installed by the package manager above)
 # --------------------------------------
-[[ $OS == Darwin ]] && brew install starship
-if [[ $OS == Linux ]]; then
-  if ! command -v starship >/dev/null 2>&1; then
-    curl -sS https://starship.rs/install.sh | sh -s -- -y
-  else
-    echo "starship already installed (no changes)"
-  fi
-fi
 mkdir -p "$HOME/.config"
 link_into_place "$dir/config/starship.toml" "$HOME/.config/starship.toml" || exit 1
 

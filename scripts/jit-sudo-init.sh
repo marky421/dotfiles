@@ -168,7 +168,7 @@ render "$WORK/sudoers-jit.tmpl" "$WORK/sudoers-jit"
 printf 'Types: deb\nURIs: https://apt.authelia.com\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/authelia-security.gpg\n' > "$WORK/authelia.sources"
 
 # ---------- preflight ----------
-for c in curl gpg apt-get dpkg-query install cmp; do
+for c in curl gpg apt-get apt-mark dpkg-query install cmp; do
   command -v "$c" >/dev/null || { echo "missing command: $c" >&2; exit 1; }
 done
 [[ -x $VISUDO ]] || { echo "no visudo found" >&2; exit 1; }
@@ -193,7 +193,7 @@ backup() {  # backup <path>
 }
 
 # ---------- 1. Authelia apt signing key ----------
-curl -fsSL -o "$WORK/key.gpg" "$KEY_URL"
+curl -fsSL --proto '=https' --proto-redir '=https' -o "$WORK/key.gpg" "$KEY_URL"
 fp=$(GNUPGHOME="$WORK" gpg --show-keys --with-colons "$WORK/key.gpg" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')
 if [[ $fp != "$KEY_FPR" ]]; then
   echo "Authelia apt key fingerprint mismatch: got '$fp', expected '$KEY_FPR'" >&2
@@ -232,6 +232,13 @@ else
   fi
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q "pam_authelia=$PAM_PKG_VERSION"
   note "package: pam_authelia $(dpkg-query -W -f='${Version}' pam_authelia) installed (was '${installed:-none}')"
+  changed=1
+fi
+if apt-mark showhold pam_authelia | grep -qx pam_authelia; then
+  note "package: pam_authelia already held"
+else
+  apt-mark hold pam_authelia
+  note "package: pam_authelia held"
   changed=1
 fi
 
