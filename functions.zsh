@@ -103,12 +103,15 @@ update_fzf_git() {
   cd $current_dir
 }
 
-# update_all - package-manager upgrades (PR F adds dotfiles update)
+# dotfiles - update managed repos, packages and release tools
 # --------------------------------------
-update_all() {
-  if [[ $(uname) == Darwin ]]; then
-    brew upgrade
-  elif [[ $(uname) == Linux ]]; then
-    sudo apt update && sudo apt upgrade
-  fi
+dotfiles() {
+  case "${1:-help}" in
+    update)
+      shift
+      bash "$HOME/.dotfiles/scripts/update.sh" "$@"
+      ;;
+    *) print -r -- 'Usage: dotfiles update [--dry-run]'
+       print -r -- '       dotfiles help' ;;
+  esac
 }
