@@ -20,7 +20,7 @@ cd "$dir" || exit 1
 
 # list of files/folders to symlink in homedir
 # --------------------------------------
-files="aliases.zsh bin env.zsh extras.zsh functions.zsh gitconfig gitconfig-work lessfilter p10k.zsh tmux.conf vim zlogout zshrc"
+files="aliases.zsh bin env.zsh extras.zsh functions.zsh gitconfig lessfilter p10k.zsh tmux.conf vim zlogout zshrc"
 
 # install homebrew if on Mac
 # --------------------------------------
@@ -191,6 +191,16 @@ ln -s $dir/config/starship.toml $HOME/.config/starship.toml
 # --------------------------------------
 # any host-specific config in extras.zsh will be ignored by git
 cp $dir/example.extras.zsh $dir/extras.zsh
+
+# copy local Git settings only once; preserve existing identities
+# --------------------------------------
+for config in gitconfig.local gitconfig-work; do
+  if [[ -e "$HOME/.$config" || -L "$HOME/.$config" ]]; then
+    echo "Keeping existing $HOME/.$config (no changes)"
+  else
+    cp "$dir/$config.example" "$HOME/.$config" && echo "Created $HOME/.$config from $config.example"
+  fi
+done
 
 # delete old dotfiles and create symlinks to new ones
 # --------------------------------------

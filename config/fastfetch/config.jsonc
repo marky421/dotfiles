@@ -40,8 +40,7 @@
     },
     {
       "type": "weather",
-      "key": "  ",
-      "location": "<location>"
+      "key": "  "
     },
     {
       "type": "custom", // HardwareStart
