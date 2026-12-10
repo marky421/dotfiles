@@ -15,3 +15,6 @@
 
 # Days before the interactive shell suggests running dotfiles update.
 # export DOTFILES_UPDATE_STALE_DAYS=14
+
+# Prompt engine: p10k is the default; uncomment to use starship.
+# export PROMPT_ENGINE=starship
