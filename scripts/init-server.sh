@@ -1,5 +1,63 @@
 #!/bin/bash
 
+usage() {
+  cat <<'EOF_USAGE'
+Usage: init-server.sh <ssh-port> <allowed-user>
+
+  <ssh-port>      Argument 1, else env SSH_PORT, else asked. Integer 1-65535.
+  <allowed-user>  Argument 2, else env SSH_ALLOWED_USER, else asked.
+                  Must already exist on this host (refuses otherwise, to avoid a lock-out).
+  -h, --help      Show this help and exit.
+
+Example: ./init-server.sh 2222 alice     (use your own values)
+EOF_USAGE
+}
+
+fail_usage() {
+  echo "$1" >&2
+  usage >&2
+  exit 2
+}
+
+for arg in "$@"; do
+  case $arg in
+    -h|--help) usage; exit 0 ;;
+  esac
+done
+if (( $# > 2 )); then
+  fail_usage "Expected at most two arguments: <ssh-port> <allowed-user>."
+fi
+
+# Validate all inputs before making any system changes.
+ssh_port="${1:-${SSH_PORT:-}}"
+if [[ -z $ssh_port && -t 0 ]]; then
+  read -r -p "SSH port (1-65535): " ssh_port || ssh_port=""
+fi
+if [[ -z $ssh_port ]]; then
+  fail_usage "No SSH port given. Pass argument 1 or set SSH_PORT."
+fi
+# Limit the length before arithmetic so even very large inputs cannot overflow.
+if [[ ! $ssh_port =~ ^[1-9][0-9]{0,4}$ ]] || (( ssh_port > 65535 )); then
+  fail_usage "Invalid SSH port: expected an integer 1-65535 without leading zeros."
+fi
+
+allowed_user="${2:-${SSH_ALLOWED_USER:-}}"
+if [[ -z $allowed_user && -t 0 ]]; then
+  read -r -p "Existing user allowed to log in over SSH: " allowed_user || allowed_user=""
+fi
+if [[ -z $allowed_user ]]; then
+  fail_usage "No allowed user given. Pass argument 2 or set SSH_ALLOWED_USER to avoid a lock-out."
+fi
+if [[ ! $allowed_user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+  fail_usage "Refusing invalid allowed user: expected ^[a-z_][a-z0-9_-]{0,31}$ to avoid a lock-out."
+fi
+if [[ $allowed_user == root ]]; then
+  fail_usage "Refusing root: PermitRootLogin is disabled, so this would cause a lock-out."
+fi
+if ! id -u "$allowed_user" >/dev/null 2>&1; then
+  fail_usage "Refusing unknown allowed user '$allowed_user': the user must exist on this host to avoid a lock-out."
+fi
+
 echo "Initializing new Debian server..."
 
 dir=$HOME/.dotfiles       # dotfiles directory
@@ -98,19 +156,21 @@ echo "Edit custom neofetch config at your ealiest convenience"
 
 # configure sshd
 # --------------------------------------
-server_specifc_sshd_conf="/etc/ssh/sshd_config.d/10-$(hostname)-sshd.conf"
-sudo touch "$server_specifc_sshd_conf"
-sudo chown root:root "$server_specifc_sshd_conf"
-sudo chmod 644 "$server_specifc_sshd_conf"
-sudo tee "$server_specifc_sshd_conf" > /dev/null <<EOT || exit 1
+configure_sshd() (
+  local tmp sshd_bin sshd_conf had_previous=0 changed=0
+  sshd_bin=$(command -v sshd) || sshd_bin=/usr/sbin/sshd
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  sshd_conf="/etc/ssh/sshd_config.d/10-$(hostname)-sshd.conf"
+  cat > "$tmp/sshd.conf" <<EOT || exit 1
 # $(hostname)-specific ssh configuration
-Port <ssh-port>
+Port $ssh_port
 PrintMotd no
 PrintLastLog no
 AddressFamily inet
 PermitRootLogin no
 PasswordAuthentication no
-AllowUsers mark
+AllowUsers $allowed_user
 AllowAgentForwarding no
 AllowTcpForwarding yes
 ChallengeResponseAuthentication no
@@ -124,10 +184,52 @@ LoginGraceTime 20
 PermitUserEnvironment no
 PermitTunnel no
 EOT
-if ! sudo sshd -t; then
-  echo "ERROR: sshd configuration validation failed; fix the SSH configuration before restarting or logging out." >&2
-  exit 1
-fi
+  # Copy before overwriting, preserving ownership, permissions and any symlink.
+  if sudo test -e "$sshd_conf" || sudo test -L "$sshd_conf"; then
+    if sudo cmp -s "$tmp/sshd.conf" "$sshd_conf"; then
+      echo "SSH drop-in already configured (no changes)"
+    else
+      sudo cp -a "$sshd_conf" "$tmp/previous" || exit 1
+      had_previous=1
+      changed=1
+    fi
+  else
+    changed=1
+  fi
+
+  restore_sshd() {
+    if (( had_previous )); then
+      if ! sudo mv -fT "$tmp/previous" "$sshd_conf"; then
+        # Keep the only saved copy if restoration itself fails.
+        trap - EXIT
+        echo "ERROR: restore failed; the previous SSH drop-in is saved at $tmp/previous. Keep this session open." >&2
+        return 1
+      fi
+    else
+      # Only remove the new file created by this invocation.
+      sudo rm -f "$sshd_conf" || return 1
+    fi
+  }
+
+  if (( changed )); then
+    if ! sudo install -m 0644 "$tmp/sshd.conf" "$sshd_conf"; then
+      restore_sshd || echo "ERROR: restoring the previous SSH drop-in failed; keep this session open." >&2
+      exit 1
+    fi
+  fi
+  if ! sudo "$sshd_bin" -t; then
+    echo "ERROR: sshd configuration validation failed. Keep this session open." >&2
+    if (( changed )); then
+      if restore_sshd; then
+        echo "SSH drop-in changes rolled back." >&2
+      else
+        echo "ERROR: restoring the previous SSH drop-in failed; keep this session open." >&2
+      fi
+    fi
+    exit 1
+  fi
+)
+configure_sshd || exit 1
 
 # motd stuff
 # --------------------------------------
@@ -206,7 +308,7 @@ sudo tee /etc/update-motd.d/30-neofetch > /dev/null <<EOT
 #    |   EOF'                                                 |
 #    +--------------------------------------------------------+
 #
-# If using zsh (I am), then need to update /etc/zsh/zprofile
+# If using zsh, then need to update /etc/zsh/zprofile
 # as /etc/profile is only invoked for bash login shells.
 # Add this to the end of /etc/zsh/zprofile
 #
@@ -249,7 +351,13 @@ echo "ATTENTION!! Do not log out without first adding an ssh public key to ~/.ss
 echo ""
 
 echo ""
-echo "After adding an ssh public key to ~/.ssh/authorized_keys, reboot the system to reload the ssh daemon."
+sshd_reload_command=sshd
+command -v sshd >/dev/null 2>&1 || sshd_reload_command=/usr/sbin/sshd
+echo "Keep this session open. Check the config and reload sshd manually:"
+echo "  sudo $sshd_reload_command -t && sudo systemctl reload ssh"
+echo "Then test key-based login from a SECOND terminal:"
+echo "  ssh -p $ssh_port $allowed_user@<server-address>"
+echo "Only log out after that login succeeds."
 echo ""
 
 echo ""
