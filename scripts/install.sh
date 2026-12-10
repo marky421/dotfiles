@@ -225,14 +225,14 @@ fi
 
 # install os-agnostic packages
 # --------------------------------------
-packages=(zsh vim htop file ncdu curl wget gpg inxi jq tmux tree bat chafa exiftool btop)
+packages=(zsh vim htop ncdu curl wget inxi jq tmux tree bat chafa exiftool btop)
 # install using homebrew or apt depending on OS
 install_packages "${packages[@]}" || exit 1
 
 # install linux-specific packages
 # --------------------------------------
 if [[ $OS == Linux ]]; then
-  linux_packages=(lsb-release apt-transport-https fontconfig ca-certificates libcap2-bin pass gpg unzip neowofetch eza zoxide starship fd-find fastfetch fzf)
+  linux_packages=(file lsb-release apt-transport-https fontconfig ca-certificates libcap2-bin pass gpg unzip neowofetch eza zoxide starship fd-find fastfetch fzf)
   install_packages "${linux_packages[@]}" || exit 1
 
   # Repository verification failures skip speedtest without stopping the dotfiles install.
@@ -245,7 +245,7 @@ fi
 # install Mac-specific packages
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
-  mac_packages=(bash-completion@2 cowsay eza fastfetch fd fortune gh hyfetch p7zip pianobar pipx python3 pyenv zoxide fzf starship)
+  mac_packages=(gnupg bash-completion@2 cowsay eza fastfetch fd fortune gh hyfetch p7zip pianobar pipx python zoxide fzf starship)
   install_packages "${mac_packages[@]}" || exit 1
 
   # install speedtest cli
