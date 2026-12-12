@@ -18,6 +18,13 @@ bash "$HOME/.dotfiles/scripts/init-mac-personal.sh"
 Log out and back in. The personal bootstrap's App Store installs require an
 Apple ID signed in to the App Store that already owns the apps.
 
+The install is fully unattended and asks no questions: Homebrew's installer uses
+`NONINTERACTIVE=1`, Oh My Zsh installs unattended, Git never asks for credentials,
+and `HOMEBREW_NO_ASK=1` disables Homebrew's installation confirmation. Without an
+App Store sign-in, the personal bootstrap skips all 17 App Store apps with one
+message: “No Apple ID signed in to the App Store; skipping App Store installs...”.
+Sign in to the App Store and re-run `scripts/init-mac-personal.sh` to install them.
+
 ### Debian server
 
 Replace the quoted placeholders before running these commands. Real per-host
@@ -70,7 +77,10 @@ session until the second login succeeds.
   utilities (iStat Menus, Lunar, SauceCodePro Nerd Font), browsers, media, games,
   and productivity apps. App Store examples include Bitwarden, WireGuard,
   Pixelmator Pro, and Apple's productivity apps. App Store installs are skipped
-  when `CI` is set. Formulae and casks already installed are skipped.
+  with one message when no Apple ID is signed in to the App Store; sign in and
+  re-run `scripts/init-mac-personal.sh` to install them. They are also skipped
+  when `CI` is set. Each `mas install` has a timeout; a timed-out install counts
+  as a skip, not a failure. Formulae and casks already installed are skipped.
 - **`scripts/init-mac-work.sh`** installs work Mac casks such as Postman,
   Docker, VS Code, Zoom, and window/display utilities, plus supporting
   formulae. Only a syntax fix has been applied so far; a work-machine inventory
@@ -133,8 +143,9 @@ means the SourceCodePro Nerd Font on Linux. Replaced fonts go to
 `~/.dotfiles_backup/<timestamp>/fonts/`. Other CLI tools use the package manager.
 
 When everything is current, a second run says “nothing to do”. A non-dry run
-without errors records `~/.local/state/dotfiles/last-update` (even if something
-was skipped). Dry runs may fetch Git metadata and check release metadata, but do
+records `~/.local/state/dotfiles/last-update` only when the update succeeds and
+the timestamp file is successfully written (even if something was skipped).
+Dry runs may fetch Git metadata and check release metadata, but do
 not install anything or write the timestamp; package previews use cached indexes.
 If submodule sync fails and leaves the repo dirty, resolve the error and run:
 
@@ -154,13 +165,21 @@ GitHub Actions runs four jobs:
 - **shellcheck:** checks Bash scripts and runs `zsh -n` on the shell config files.
   The work Mac script is checked only for ShellCheck errors pending its cleanup.
 - **mac-install:** runs on `macos-latest`, runs `install.sh` first (twice for
-  idempotency), then bootstraps the personal package set with App Store installs
-  skipped, and starts an interactive zsh.
-- **server-bootstrap:** uses a `debian:latest` container to run installation first
-  (twice), then server setup, an update dry run, and sshd validation.
+  idempotency), then runs `init-mac-personal.sh` with App Store installs skipped.
+  It repeats `install.sh` and `init-mac-personal.sh` with Homebrew removed from
+  `PATH`, runs a real `update.sh`, asserts that the last-update timestamp file
+  exists and is nonempty, and starts an interactive zsh.
+- **server-bootstrap:** uses a `debian:latest` container to run `install.sh`
+  twice, then `init-server.sh`, an update dry run, and a real `update.sh`. It
+  asserts that the last-update timestamp file exists and is nonempty, then
+  validates sshd.
 - **gitleaks:** scans history using the default rules plus custom iStat Menus
   license/settings-file detection in `.gitleaks.toml`. The scanner download is
   verified against its release checksum file.
+
+In both installation jobs, the scripts run through `scripts/ci-pty-run.py`, a
+CI-only helper that attaches a pseudo-terminal with no input and fails the job
+if a prompt appears in the output or the run times out.
 
 `master` requires a pull request for changes, and force-pushes to `master` are
 blocked. PRs are merged with merge commits because squashing this stacked series
@@ -211,6 +230,8 @@ Backups of replaced files go to `/opt/jit-sudo-backups/<YYYYmmdd-HHMMSS>/` (root
 | Path | Purpose |
 |---|---|
 | `scripts/` | Installers, Mac/server bootstrap, JIT sudo, and updater. |
+| `scripts/lib/brew-env.sh` | Shared Homebrew PATH and no-ask setup, sourced by `install.sh`, `update.sh`, `init-mac-personal.sh`, and `init-mac-work.sh`; checks `/opt/homebrew/bin/brew` and `/usr/local/bin/brew` when brew is absent from PATH and sets `HOMEBREW_NO_ASK=1`. |
+| `scripts/ci-pty-run.py` | CI-only helper that fails on interactive prompts or timeouts. |
 | `zshrc`, `env.zsh`, `aliases.zsh`, `functions.zsh`, `zlogout` | Shell startup, environment, shortcuts, functions, and logout. |
 | `example.extras.zsh` | Template for private host settings. |
 | `p10k.zsh`, `markspain.zsh-theme` | Powerlevel10k settings and the older custom theme. |
