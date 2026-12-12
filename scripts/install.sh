@@ -15,6 +15,10 @@ export GIT_TERMINAL_PROMPT=0
 OS=$(uname)
 dir=$HOME/.dotfiles        # dotfiles directory
 
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+# shellcheck source=lib/brew-env.sh disable=SC1091
+. "$script_dir/lib/brew-env.sh"
+
 # make a backup directory and cd to dotfiles directory
 # --------------------------------------
 cd "$dir" || exit 1
@@ -223,29 +227,18 @@ install_nerd_font() (
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
   echo "Checking for homebrew..."
-  brew_bin=''
-  if [[ -x /opt/homebrew/bin/brew ]]; then
-    brew_bin=/opt/homebrew/bin/brew
-  elif [[ -x /usr/local/bin/brew ]]; then
-    brew_bin=/usr/local/bin/brew
-  fi
-  if [[ -n $brew_bin ]]; then
+  if [[ -x /opt/homebrew/bin/brew || -x /usr/local/bin/brew ]]; then
     echo "Found homebrew"
   else
     echo "Installing homebrew..."
     install_homebrew || exit 1
-    if [[ -x /opt/homebrew/bin/brew ]]; then
-      brew_bin=/opt/homebrew/bin/brew
-    elif [[ -x /usr/local/bin/brew ]]; then
-      brew_bin=/usr/local/bin/brew
-    else
+    if [[ ! -x /opt/homebrew/bin/brew && ! -x /usr/local/bin/brew ]]; then
       echo "Error: cannot find homebrew after installation" >&2
       exit 1
     fi
     echo "Finished installing homebrew"
   fi
-  eval "$("$brew_bin" shellenv)"
-  if ! command -v brew >/dev/null 2>&1; then
+  if ! dotfiles_brew_env; then
     echo "Error: homebrew is not on PATH after shellenv" >&2
     exit 1
   fi

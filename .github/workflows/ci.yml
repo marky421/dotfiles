@@ -38,12 +38,14 @@ jobs:
           path: .dotfiles
           submodules: recursive
       - run: rsync -a .dotfiles/ ~/.dotfiles/
-      - run: bash ~/.dotfiles/scripts/install.sh
-      - run: bash ~/.dotfiles/scripts/install.sh # second run must change nothing
-      - run: bash ~/.dotfiles/scripts/init-mac-personal.sh
-      - run: env PATH="/usr/bin:/bin:/usr/sbin:/sbin" bash ~/.dotfiles/scripts/install.sh
+      - run: brew --version
+      - run: python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/install.sh
+      - run: python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/install.sh # second run must change nothing
+      - run: python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/init-mac-personal.sh
+      - run: env PATH="/usr/bin:/bin:/usr/sbin:/sbin" python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/install.sh
+      - run: env PATH="/usr/bin:/bin:/usr/sbin:/sbin" python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/init-mac-personal.sh
       - run: |
-          bash ~/.dotfiles/scripts/update.sh
+          python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/update.sh
           test -s "$HOME/.local/state/dotfiles/last-update"
       - run: zsh -ic 'echo ok'
 
@@ -51,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:latest
     steps:
-      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates
+      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates python3
       - uses: actions/checkout@v7
         with:
           path: dotfiles
@@ -64,11 +66,11 @@ jobs:
       - run: |
           rsync -a dotfiles/ /home/tester/.dotfiles/
           chown -R tester: /home/tester/.dotfiles
-          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
-          su - tester -c 'bash ~/.dotfiles/scripts/install.sh'
-          su - tester -c 'bash ~/.dotfiles/scripts/init-server.sh 2222 tester'
-          su - tester -c 'bash ~/.dotfiles/scripts/update.sh --dry-run'
-          su - tester -c 'bash ~/.dotfiles/scripts/update.sh'
+          su - tester -c 'python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/install.sh'
+          su - tester -c 'python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/install.sh'
+          su - tester -c 'python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/init-server.sh 2222 tester'
+          su - tester -c 'python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/update.sh --dry-run'
+          su - tester -c 'python3 ~/.dotfiles/scripts/ci-pty-run.py --timeout 1500 -- bash ~/.dotfiles/scripts/update.sh'
           su - tester -c 'test -s ~/.local/state/dotfiles/last-update'
       - run: |
           mkdir -p /run/sshd
