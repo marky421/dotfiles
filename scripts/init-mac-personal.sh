@@ -156,16 +156,83 @@ for cask in "${casks[@]}"; do
   fi
 done
 
+app_store_signed_in() {
+  local account
+  # mas account is gone/unreliable since macOS 12; MobileMeAccounts is iCloud.
+  # com.apple.commerce PrimaryAccount records the App Store's signed-in account.
+  if ! account=$(/usr/bin/defaults read com.apple.commerce PrimaryAccount 2>/dev/null); then
+    return 1
+  fi
+  printf '%s\n' "$account" | /usr/bin/awk '
+    /^[[:space:]]*"?identifier"?[[:space:]]*=/ {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      sub(/[[:space:]]*;[[:space:]]*$/, "")
+      gsub(/^[[:space:]"]+|[[:space:]"]+$/, "")
+      if (length($0)) found = 1
+    }
+    END { exit !found }
+  '
+}
+
+run_with_timeout() {
+  local seconds="$1" command_pid watchdog_pid sleep_pid status watchdog_status
+  shift
+  "$@" &
+  command_pid=$!
+  (
+    # An interrupted wait lets this trap stop the timer immediately.
+    trap 'kill "$sleep_pid" 2>/dev/null; exit 0' TERM
+    sleep "$seconds" &
+    sleep_pid=$!
+    wait "$sleep_pid"
+    # Once the deadline expires, finish escalation even if TERM ends the command.
+    trap '' TERM
+    kill -TERM "$command_pid" 2>/dev/null || exit 0
+    sleep 2
+    kill -KILL "$command_pid" 2>/dev/null
+    exit 124
+  ) >/dev/null 2>&1 &
+  watchdog_pid=$!
+  wait "$command_pid" 2>/dev/null
+  status=$?
+  kill -TERM "$watchdog_pid" 2>/dev/null
+  wait "$watchdog_pid" 2>/dev/null
+  watchdog_status=$?
+  if [[ $watchdog_status -eq 124 ]]; then
+    return 124
+  fi
+  return "$status"
+}
+
+app_store_skips=0
 if [[ -z ${CI:-} ]]; then
   # scripts/init-mac-personal.sh: App Store apps via mas (Mark, Dec 9, 5:09 PM PT)
   # needs the mas formula, and the Apple ID signed in to the App Store; mas installs only apps that ID owns
-  if brew install mas; then
+  if app_store_signed_in; then
+    app_store_available=1
+  else
+    app_store_available=0
+    echo "No Apple ID signed in to the App Store; skipping App Store installs. Sign in to the App Store and re-run this script."
+  fi
+  if [[ $app_store_available -eq 0 ]] || brew install mas; then
     mas_install() {
-      local id="$1" name="$2"
+      local id="$1" name="$2" status
+      if [[ $app_store_available -eq 0 ]]; then
+        app_store_skips=$((app_store_skips + 1))
+        return 0
+      fi
       if mas list | /usr/bin/grep -E "^${id}[[:space:]]" >/dev/null; then
         echo "$name already installed (no changes)"
-      elif ! mas install "$id"; then
-        failures+=("mas: $name ($id)")
+      elif run_with_timeout 600 mas install "$id"; then
+        :
+      else
+        status=$?
+        if [[ $status -eq 124 ]]; then
+          echo "skipped: $name (timed out)"
+          app_store_skips=$((app_store_skips + 1))
+        else
+          failures+=("mas: $name ($id)")
+        fi
       fi
     }
 
@@ -194,6 +261,9 @@ else
 fi
 
 echo "Finished installing brews/casks"
+if (( app_store_skips )); then
+  echo "Skipped App Store installs: $app_store_skips"
+fi
 
 # cleanup
 # --------------------------------------

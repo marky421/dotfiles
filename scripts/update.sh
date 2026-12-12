@@ -208,10 +208,21 @@ update_plugins() {
 }
 
 update_packages() {
-  local outdated count outcome
+  local outdated count outcome brew_bin
   local sudo_args=()
   case "$os" in
     Darwin)
+      if ! command -v brew >/dev/null 2>&1; then
+        brew_bin=''
+        if [[ -x /opt/homebrew/bin/brew ]]; then
+          brew_bin=/opt/homebrew/bin/brew
+        elif [[ -x /usr/local/bin/brew ]]; then
+          brew_bin=/usr/local/bin/brew
+        fi
+        if [[ -n $brew_bin ]]; then
+          eval "$("$brew_bin" shellenv)"
+        fi
+      fi
       if [[ $dry_run == false ]] && ! brew update --quiet >/dev/null; then
         report error packages 'error running brew update'; return
       fi
@@ -346,9 +357,21 @@ update_release_tools() {
   done
 }
 
+record_last_update() (
+  local tmp now
+  mkdir -p "$state_dir" || exit 1
+  tmp=$(mktemp "$state_dir/last-update.XXXXXX") || exit 1
+  trap 'rm -f -- "$tmp"' EXIT
+  now=$(date +%s) || exit 1
+  printf '%s\n' "$now" > "$tmp" || exit 1
+  [[ ! -d $state_dir/last-update ]] || exit 1
+  mv -f -- "$tmp" "$state_dir/last-update" || exit 1
+  [[ -f $state_dir/last-update && -s $state_dir/last-update ]]
+)
+
 # Parse the complete driver before updating this script's own checkout.
 main() {
-  local os now entry
+  local os entry
   os=$(uname) || return 1
   update_dotfiles
   update_omz
@@ -360,7 +383,7 @@ main() {
     printf 'Timestamp: skipped (dry run)\n'
   elif (( ${#errors[@]} > 0 )); then
     printf 'Timestamp: skipped (errors)\n'
-  elif mkdir -p "$state_dir" && now=$(date +%s) && printf '%s\n' "$now" > "$state_dir/last-update"; then
+  elif record_last_update; then
     printf 'Timestamp: recorded\n'
   else
     report error Timestamp 'error recording last-update'
