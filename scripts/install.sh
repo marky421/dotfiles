@@ -8,6 +8,7 @@
 # ----------------------------------------------------------------------
 
 echo "Running install.sh"
+export GIT_TERMINAL_PROMPT=0
 
 # variables
 # --------------------------------------
@@ -144,7 +145,7 @@ install_homebrew() (
   trap 'rm -f "$tmp"' EXIT
   # no published check; official Homebrew installer, https only.
   curl_https -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$tmp" || exit 1
-  /bin/bash "$tmp"
+  NONINTERACTIVE=1 /bin/bash "$tmp"
 )
 
 install_oh_my_zsh() (
@@ -222,13 +223,31 @@ install_nerd_font() (
 # --------------------------------------
 if [[ $OS == Darwin ]]; then
   echo "Checking for homebrew..."
-  if [[ ! -e /opt/homebrew/bin/brew ]]; then
+  brew_bin=''
+  if [[ -x /opt/homebrew/bin/brew ]]; then
+    brew_bin=/opt/homebrew/bin/brew
+  elif [[ -x /usr/local/bin/brew ]]; then
+    brew_bin=/usr/local/bin/brew
+  fi
+  if [[ -n $brew_bin ]]; then
+    echo "Found homebrew"
+  else
     echo "Installing homebrew..."
     install_homebrew || exit 1
-    eval "$(/opt/homebrew/bin/brew shellenv)"
+    if [[ -x /opt/homebrew/bin/brew ]]; then
+      brew_bin=/opt/homebrew/bin/brew
+    elif [[ -x /usr/local/bin/brew ]]; then
+      brew_bin=/usr/local/bin/brew
+    else
+      echo "Error: cannot find homebrew after installation" >&2
+      exit 1
+    fi
     echo "Finished installing homebrew"
-  else
-    echo "Found homebrew"
+  fi
+  eval "$("$brew_bin" shellenv)"
+  if ! command -v brew >/dev/null 2>&1; then
+    echo "Error: homebrew is not on PATH after shellenv" >&2
+    exit 1
   fi
 fi
 
