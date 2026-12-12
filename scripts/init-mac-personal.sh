@@ -4,6 +4,14 @@
 # Mark Spain
 # ----------------------------------------------------------------------
 
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+# shellcheck source=lib/brew-env.sh disable=SC1091
+. "$script_dir/lib/brew-env.sh"
+if ! dotfiles_brew_env; then
+  echo "Error: Homebrew is unavailable; install Homebrew before running this script." >&2
+  exit 1
+fi
+
 echo ""
 echo "------------------------------------------------------------------------"
 echo "                 Mark Spain's bootstrap script for macs                 "

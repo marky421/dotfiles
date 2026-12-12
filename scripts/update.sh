@@ -2,6 +2,10 @@
 # Update managed checkouts, packages and verified release tools.
 set -uo pipefail
 
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+# shellcheck source=lib/brew-env.sh disable=SC1091
+. "$script_dir/lib/brew-env.sh"
+
 usage() {
   printf 'Usage: dotfiles update [--dry-run]\n       bash ~/.dotfiles/scripts/update.sh [-h|--help]\n'
 }
@@ -208,21 +212,11 @@ update_plugins() {
 }
 
 update_packages() {
-  local outdated count outcome brew_bin
+  local outdated count outcome
   local sudo_args=()
   case "$os" in
     Darwin)
-      if ! command -v brew >/dev/null 2>&1; then
-        brew_bin=''
-        if [[ -x /opt/homebrew/bin/brew ]]; then
-          brew_bin=/opt/homebrew/bin/brew
-        elif [[ -x /usr/local/bin/brew ]]; then
-          brew_bin=/usr/local/bin/brew
-        fi
-        if [[ -n $brew_bin ]]; then
-          eval "$("$brew_bin" shellenv)"
-        fi
-      fi
+      dotfiles_brew_env || :
       if [[ $dry_run == false ]] && ! brew update --quiet >/dev/null; then
         report error packages 'error running brew update'; return
       fi
