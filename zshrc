@@ -76,6 +76,11 @@ HIST_STAMPS='yyyy-mm-dd'
 #export PATH=/usr/local/git/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/X11/bin:/snap/bin
 export PATH=$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/git/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/X11/bin:/snap/bin
 
+# Oh My Zsh runs compinit during startup.
+if (( ! ${fpath[(Ie)$HOME/.local/share/zsh/site-functions]} )); then
+  fpath=("$HOME/.local/share/zsh/site-functions" "${fpath[@]}")
+fi
+
 # activate oh-my-zsh
 # --------------------------------------
 source "$ZSH/oh-my-zsh.sh"

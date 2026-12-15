@@ -75,6 +75,7 @@ jobs:
       - run: |
           mkdir -p /run/sshd
           /usr/sbin/sshd -t
+      - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh'
 
   gitleaks:
     runs-on: ubuntu-latest
