@@ -241,7 +241,7 @@ update_packages() {
           fi
           sudo_args=(-n)
         fi
-        if ! sudo ${sudo_args[@]+"${sudo_args[@]}"} apt-get update -qq >/dev/null; then
+        if ! sudo ${sudo_args[@]+"${sudo_args[@]}"} DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; then
           report error packages 'error running apt-get update'; return
         fi
       fi
@@ -285,6 +285,15 @@ update_nerd_font() (
         ! $tag =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'error resolving latest release tag\n'; exit 1
   fi
+  if [[ ! -e $version_file ]] && (( ${#fonts[@]} > 0 )); then
+    # Assume fonts installed before version tracking are current.
+    if [[ $dry_run == true ]]; then
+      printf 'would record %s for existing fonts\n' "$tag"; exit 0
+    fi
+    mkdir -p "$state_dir" || exit 1
+    printf '%s\n' "$tag" > "$version_file" || exit 1
+    printf 'recorded %s for existing fonts\n' "$tag"; exit 0
+  fi
   if [[ $installed == "$tag" ]] && (( ${#fonts[@]} > 0 )); then
     printf 'up to date\n'; exit 0
   fi
@@ -308,6 +317,7 @@ update_nerd_font() (
   if (( ${#new_fonts[@]} == 0 )); then
     printf 'error: release archive has no SauceCodePro fonts\n'; exit 1
   fi
+  mkdir -p "$state_dir" || exit 1
   if (( ${#fonts[@]} > 0 )) || [[ -e $version_file || -L $version_file ]]; then
     base="$HOME/.dotfiles_backup/$(date +%Y%m%d-%H%M%S)"
     backup=$base
@@ -320,12 +330,13 @@ update_nerd_font() (
     if [[ -e $version_file || -L $version_file ]]; then
       mv -- "$version_file" "$backup/nerd-font-version" || exit 1
     fi
-    for font in ${fonts[@]+"${fonts[@]}"}; do mv -- "$font" "$backup/fonts/" || exit 1; done
   fi
+  # An empty marker distinguishes a partial install from an unversioned one.
+  : > "$version_file" || exit 1
+  for font in ${fonts[@]+"${fonts[@]}"}; do mv -- "$font" "$backup/fonts/" || exit 1; done
   mkdir -p "$font_dir" || exit 1
   for font in "${new_fonts[@]}"; do cp -- "$font" "$font_dir/" || exit 1; done
   fc-cache -f >/dev/null || exit 1
-  mkdir -p "$state_dir" || exit 1
   printf '%s\n' "$tag" > "$version_file" || exit 1
   printf 'updated to %s\n' "$tag"
 )

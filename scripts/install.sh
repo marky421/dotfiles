@@ -105,7 +105,7 @@ install_packages() {
   done
   if (( ${#missing[@]} )); then
     if [[ $OS == Linux ]]; then
-      sudo apt install -y "${missing[@]}"
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
     else
       brew install "${missing[@]}"
     fi
@@ -193,15 +193,20 @@ install_speedtest() (
     sudo install -m 0644 "$tmp/key.gpg" "$keyring" || exit 1
     printf 'deb [signed-by=%s] https://packagecloud.io/ookla/speedtest-cli/%s/ %s main\n' \
       "$keyring" "$ID" "$VERSION_CODENAME" | sudo tee "$source_list" >/dev/null || exit 1
-    sudo apt update || exit 1
+    sudo DEBIAN_FRONTEND=noninteractive apt-get update || exit 1
   fi
   install_packages speedtest
 )
 
 install_nerd_font() (
-  local tmp release_url tag download_url
-  tmp=$(mktemp -d) || exit 1
-  trap 'rm -rf "$tmp"' EXIT
+  local tmp release_url tag download_url existing=false
+  local version_file="$HOME/.local/state/dotfiles/nerd-font-version"
+  # An empty marker means a previous install needs to be retried.
+  if [[ ! -e $version_file || -s $version_file ]] && compgen -G "$font_dir/*SauceCodePro*" >/dev/null; then
+    echo "SauceCodePro font already installed (no changes)"
+    [[ -s $version_file ]] && exit 0
+    existing=true
+  fi
   release_url=$(curl_https -fsSLI -o /dev/null -w '%{url_effective}' \
     https://github.com/ryanoasis/nerd-fonts/releases/latest) || exit 1
   tag=${release_url##*/}
@@ -209,7 +214,14 @@ install_nerd_font() (
     echo "Cannot resolve the latest Nerd Fonts release tag." >&2
     exit 1
   fi
+  mkdir -p "$HOME/.local/state/dotfiles" || exit 1
+  if [[ $existing == true ]]; then
+    printf '%s\n' "$tag" > "$version_file" || exit 1
+    exit 0
+  fi
   # Resolve latest once so SourceCodePro.zip and SHA-256.txt are from the same release.
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
   download_url="https://github.com/ryanoasis/nerd-fonts/releases/download/$tag"
   curl_https -fsSL "$download_url/SourceCodePro.zip" -o "$tmp/SourceCodePro.zip" || exit 1
   curl_https -fsSL "$download_url/SHA-256.txt" -o "$tmp/SHA-256.txt" || exit 1
@@ -217,10 +229,10 @@ install_nerd_font() (
   set -o pipefail
   grep -E ' [*]?SourceCodePro\.zip$' SHA-256.txt | sha256sum -c - >/dev/null || exit 1
   mkdir -p "$font_dir" || exit 1
+  : > "$version_file" || exit 1
   unzip -oq SourceCodePro.zip -d "$font_dir" || exit 1
   fc-cache -f || exit 1
-  mkdir -p "$HOME/.local/state/dotfiles" || exit 1
-  printf '%s\n' "$tag" > "$HOME/.local/state/dotfiles/nerd-font-version"
+  printf '%s\n' "$tag" > "$version_file"
 )
 
 # install homebrew if on Mac
@@ -247,7 +259,7 @@ fi
 # refresh linux package indexes before installing missing packages
 # --------------------------------------
 if [[ $OS == Linux ]]; then
-  sudo apt update
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update
 fi
 
 # install os-agnostic packages
@@ -259,14 +271,20 @@ install_packages "${packages[@]}" || exit 1
 # install linux-specific packages
 # --------------------------------------
 if [[ $OS == Linux ]]; then
-  linux_packages=(file lsb-release apt-transport-https fontconfig ca-certificates libcap2-bin pass gpg unzip neowofetch eza zoxide starship fd-find fastfetch fzf)
+  linux_packages=(file lsb-release apt-transport-https fontconfig ca-certificates libcap2-bin pass gpg unzip neowofetch eza zoxide starship fastfetch fzf)
+  if ! command -v fd >/dev/null && ! command -v fdfind >/dev/null &&
+     [[ $(dpkg-query -W -f='${Status}' fd-musl 2>/dev/null) != 'install ok installed' ]]; then
+    linux_packages+=(fd-find)
+  fi
   install_packages "${linux_packages[@]}" || exit 1
 
   # Repository verification failures skip speedtest without stopping the dotfiles install.
   install_speedtest || echo "Speedtest installation skipped or failed; continuing." >&2
 
   link_into_place /usr/bin/batcat "$HOME/.local/bin/bat" || exit 1
-  link_into_place /usr/bin/fdfind "$HOME/.local/bin/fd" || exit 1
+  if [[ -x /usr/bin/fdfind ]] && ! command -v fd >/dev/null; then
+    link_into_place /usr/bin/fdfind "$HOME/.local/bin/fd" || exit 1
+  fi
 fi
 
 # install Mac-specific packages
@@ -325,11 +343,7 @@ if [[ $OS == Darwin ]]; then
 fi
 if [[ $OS == Linux ]]; then
   font_dir="$HOME/.local/share/fonts"
-  if compgen -G "$font_dir/*SauceCodePro*" >/dev/null; then
-    echo "SauceCodePro font already installed (no changes)"
-  else
-    install_nerd_font || exit 1
-  fi
+  install_nerd_font || exit 1
 fi
 
 # install submodules (customization files)

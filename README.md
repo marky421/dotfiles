@@ -56,8 +56,29 @@ ssh -p '<ssh-port>' '<user>@<server-address>'
 ```
 
 Then log out and back in. The server script disables root and password SSH
-login and allows only the supplied existing user; do not close the original
-session until the second login succeeds.
+login. It adds the supplied users to any existing `AllowUsers` patterns.
+Keep the original session open until the second login succeeds.
+
+## Migrating from the old dotfiles repo
+
+The histories are unrelated, so start with a fresh clone. Choose another
+backup name if `~/.dotfiles-old` already exists.
+
+```sh
+mv ~/.dotfiles ~/.dotfiles-old
+git clone --recurse-submodules https://github.com/marky421/dotfiles.git ~/.dotfiles
+```
+
+1. Copy `extras.zsh` from the old clone or a standalone `~/.extras.zsh`
+   to `~/.dotfiles/extras.zsh`.
+2. Keep existing `~/.gitconfig.local` and `~/.gitconfig-work` files. If either
+   is a symlink into the clone, copy its target (`gitconfig.local` or
+   `gitconfig-work`) from the old clone into the new one before installing.
+   If the home file is missing, copy the old version directly to that path.
+3. Copy any personal `[user]` email from `~/.dotfiles-old/gitconfig` into
+   `~/.gitconfig.local` (use `gitconfig.local.example` if needed) and check
+   work `includeIf` paths.
+4. Run `bash ~/.dotfiles/scripts/install.sh`.
 
 ## What each script installs
 
@@ -88,7 +109,8 @@ session until the second login succeeds.
 - **`scripts/init-server.sh`** installs Docker from its signed apt repository
   after checking the signing-key fingerprint. Arguments take precedence over
   `SSH_PORT` and `SSH_ALLOWED_USER`, then interactive prompts. It validates the
-  port and existing non-root user, writes an sshd drop-in, and checks it with
+  port and accepts space- or comma-separated `user` or `user@host` patterns.
+  Literal users must exist and cannot be root. It checks the new drop-in with
   `sshd -t`, restoring the previous drop-in if validation fails. Reloading is
   manual. It also configures MOTD/neowofetch and generates a figlet banner through
   a one-shot Alpine container, preserving an existing nonempty banner.

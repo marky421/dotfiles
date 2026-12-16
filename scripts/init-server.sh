@@ -6,7 +6,9 @@ Usage: init-server.sh <ssh-port> <allowed-user>
 
   <ssh-port>      Argument 1, else env SSH_PORT, else asked. Integer 1-65535.
   <allowed-user>  Argument 2, else env SSH_ALLOWED_USER, else asked.
-                  Must already exist on this host (refuses otherwise, to avoid a lock-out).
+                  One or more user or user@host patterns, separated by spaces or commas.
+                  Quote lists and wildcards (* and ?). Literal users must exist and cannot be root.
+                  Existing AllowUsers patterns are preserved.
   -h, --help      Show this help and exit.
 
 Example: ./init-server.sh 2222 alice     (use your own values)
@@ -43,20 +45,40 @@ fi
 
 allowed_user="${2:-${SSH_ALLOWED_USER:-}}"
 if [[ -z $allowed_user && -t 0 ]]; then
-  read -r -p "Existing user allowed to log in over SSH: " allowed_user || allowed_user=""
+  read -r -p "Users or user@host patterns allowed over SSH: " allowed_user || allowed_user=""
 fi
 if [[ -z $allowed_user ]]; then
   fail_usage "No allowed user given. Pass argument 2 or set SSH_ALLOWED_USER to avoid a lock-out."
 fi
-if [[ ! $allowed_user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-  fail_usage "Refusing invalid allowed user: expected ^[a-z_][a-z0-9_-]{0,31}$ to avoid a lock-out."
+
+allowed_users=()
+add_allowed_user() {
+  local LC_ALL=C host='[a-zA-Z0-9_.*?:-]+(/[0-9]{1,3})?'
+  # Keep host lists from sshd -T intact, including negated hosts and CIDRs.
+  [[ $1 =~ ^[a-zA-Z_*?][a-zA-Z0-9_.*?-]*(@!?$host(,!?$host)*)?$ ]] || return 1
+  if [[ " ${allowed_users[*]} " != *" $1 "* ]]; then
+    allowed_users+=("$1")
+  fi
+}
+
+# read consumes only one line. Reject embedded newlines before splitting.
+if [[ $allowed_user == *$'\n'* ]]; then
+  fail_usage "Refusing a newline in the allowed user list."
 fi
-if [[ $allowed_user == root ]]; then
-  fail_usage "Refusing root: PermitRootLogin is disabled, so this would cause a lock-out."
+IFS=' ' read -r -a requested_users <<< "${allowed_user//,/ }"
+if (( ! ${#requested_users[@]} )); then
+  fail_usage "Expected at least one allowed user."
 fi
-if ! id -u "$allowed_user" >/dev/null 2>&1; then
-  fail_usage "Refusing unknown allowed user '$allowed_user': the user must exist on this host to avoid a lock-out."
-fi
+for pattern in "${requested_users[@]}"; do
+  add_allowed_user "$pattern" || fail_usage "Refusing invalid allowed user pattern."
+  user=${pattern%%@*}
+  if [[ $user == root ]]; then
+    fail_usage "Refusing root: PermitRootLogin is disabled, so this would cause a lock-out."
+  fi
+  if [[ $user != *[\*\?]* ]] && ! id -u -- "$user" >/dev/null 2>&1; then
+    fail_usage "Refusing unknown allowed user '$user': the user must exist on this host to avoid a lock-out."
+  fi
+done
 
 echo "Initializing new Debian server..."
 
@@ -77,8 +99,8 @@ install_docker() (
     echo "Skipping Docker: missing or invalid OS codename." >&2
     exit 1
   fi
-  sudo apt update || exit 1
-  sudo apt install -y ca-certificates curl gnupg || exit 1
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update || exit 1
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg || exit 1
   tmp=$(mktemp -d) || exit 1
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL --proto '=https' --proto-redir '=https' \
@@ -99,8 +121,8 @@ Suites: $VERSION_CODENAME
 Components: stable
 Signed-By: /etc/apt/keyrings/docker.asc
 EOT
-  sudo apt update || exit 1
-  sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update || exit 1
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 )
 
 if dpkg -s docker-ce 2>/dev/null | grep -q '^Status: install ok installed$'; then
@@ -118,14 +140,30 @@ fi
 
 # configure docker completions for zsh
 # --------------------------------------
-if command -v docker >/dev/null 2>&1 && [[ -d $HOME/.oh-my-zsh/plugins/docker ]]; then
-  docker completion zsh > "$HOME/.oh-my-zsh/plugins/docker/_docker"
+omz="$HOME/.oh-my-zsh"
+legacy=plugins/docker/_docker
+if [[ -e $omz/.git && -f $omz/$legacy ]] &&
+   [[ $(git -C "$omz" ls-files --others -- "$legacy") == "$legacy" ]]; then
+  backup="$HOME/.dotfiles_backup/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup" || exit 1
+  mv -n -- "$omz/$legacy" "$backup/_docker" || exit 1
+fi
+
+if command -v docker >/dev/null 2>&1; then
+  completion_dir="$HOME/.local/share/zsh/site-functions"
+  mkdir -p "$completion_dir" || exit 1
+  tmp=$(mktemp "$completion_dir/.docker.XXXXXXXX") || exit 1
+  if ! docker completion zsh > "$tmp"; then
+    echo "Docker completion generation failed; keeping existing completion." >&2
+  elif ! cmp -s "$tmp" "$completion_dir/_docker"; then
+    mv -- "$tmp" "$completion_dir/_docker" || exit 1
+  fi
+  rm -f -- "$tmp"
 fi
 
 # configure neofetch
 # --------------------------------------
-sudo apt install -y neowofetch
-echo "Copying neofetch config file"
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y neowofetch
 sudo mkdir -p /opt/neofetch
 sudo mkdir -p /opt/neowofetch
 sudo chown root:root /opt/neofetch
@@ -134,11 +172,17 @@ sudo chmod 755 /opt/neofetch
 sudo chmod 755 /opt/neowofetch
 mkdir -p "$HOME/.config/neofetch"
 mkdir -p "$HOME/.config/neowofetch"
+neofetch_copied=false
 if [[ ! -e $HOME/.config/neofetch/config && ! -L $HOME/.config/neofetch/config ]]; then
   cp "$dir/config/neofetch/config" "$HOME/.config/neofetch/config" || exit 1
+  echo "Copying neofetch config file"
+  neofetch_copied=true
 fi
 if [[ ! -e $HOME/.config/neowofetch/config && ! -L $HOME/.config/neowofetch/config ]]; then
   cp "$dir/config/neofetch/config" "$HOME/.config/neowofetch/config" || exit 1
+  if [[ $neofetch_copied == false ]]; then
+    echo "Copying neofetch config file"
+  fi
 fi
 chmod -R 755 "$HOME/.config/neofetch/"
 chmod -R 755 "$HOME/.config/neowofetch/"
@@ -152,16 +196,33 @@ if [[ -e $HOME/.config/neowofetch/config.conf || -L $HOME/.config/neowofetch/con
     echo "Keeping existing neowofetch config.conf and config.conf.default (no changes)"
   fi
 fi
-echo "Edit custom neofetch config at your ealiest convenience"
+echo "Edit custom neofetch config at your earliest convenience"
 
 # configure sshd
 # --------------------------------------
 configure_sshd() (
-  local tmp sshd_bin sshd_conf had_previous=0 changed=0
+  local tmp sshd_bin sshd_conf effective keyword pattern had_previous=0 changed=0
   sshd_bin=$(command -v sshd) || sshd_bin=/usr/sbin/sshd
   tmp=$(mktemp -d) || exit 1
   trap 'rm -rf "$tmp"' EXIT
   sshd_conf="/etc/ssh/sshd_config.d/10-$(hostname)-sshd.conf"
+  # AllowUsers accumulates in Include order. Fall back to sshd's config-only
+  # parser so OpenSSH still resolves the main file and all its Includes.
+  if ! effective=$(sudo "$sshd_bin" -T); then
+    effective=$(sudo "$sshd_bin" -G) || effective=""
+  fi
+  if [[ -z $effective ]]; then
+    echo "ERROR: cannot determine effective AllowUsers. Refusing to rewrite the SSH drop-in." >&2
+    exit 1
+  fi
+  while read -r keyword pattern; do
+    [[ $keyword == allowusers ]] || continue
+    if ! add_allowed_user "$pattern"; then
+      echo "ERROR: cannot safely preserve an existing AllowUsers pattern. Refusing to rewrite the SSH drop-in." >&2
+      exit 1
+    fi
+  done <<< "$effective"
+
   cat > "$tmp/sshd.conf" <<EOT || exit 1
 # $(hostname)-specific ssh configuration
 Port $ssh_port
@@ -170,7 +231,7 @@ PrintLastLog no
 AddressFamily inet
 PermitRootLogin no
 PasswordAuthentication no
-AllowUsers $allowed_user
+AllowUsers ${allowed_users[*]}
 AllowAgentForwarding no
 AllowTcpForwarding yes
 ChallengeResponseAuthentication no
@@ -189,6 +250,11 @@ EOT
     if sudo cmp -s "$tmp/sshd.conf" "$sshd_conf"; then
       echo "SSH drop-in already configured (no changes)"
     else
+      # The global dump omits conditional rules, including those in nested files.
+      if ! sudo awk 'tolower($1) ~ /^(match|include)(=|$)/ { exit 1 }' "$sshd_conf"; then
+        echo "ERROR: cannot safely replace an unreadable SSH drop-in or one with Match or Include rules." >&2
+        exit 1
+      fi
       sudo cp -a "$sshd_conf" "$tmp/previous" || exit 1
       had_previous=1
       changed=1
@@ -240,28 +306,34 @@ configure_sshd || exit 1
 sudo rm -f /etc/motd
 sudo sed -i "s/pam_motd.so noupdate/pam_motd.so/g" /etc/pam.d/login > /dev/null
 sudo sed -i "s/pam_motd.so noupdate/pam_motd.so/g" /etc/pam.d/sshd > /dev/null
-[[ -e /etc/update-motd.d/10-help-text ]] && sudo chmod 644 /etc/update-motd.d/10-help-text    # disable thje default 10-help-text
+[[ -e /etc/update-motd.d/10-help-text ]] && sudo chmod 644 /etc/update-motd.d/10-help-text    # disable the default 10-help-text
 [[ -e /etc/update-motd.d/50-motd-news ]] && sudo chmod 644 /etc/update-motd.d/50-motd-news    # disable the default 50-motd-news
 
 # configure motd scripts
 # --------------------------------------
-sudo touch /etc/update-motd.d/10-uname
-sudo touch /etc/update-motd.d/20-logo
-sudo touch /etc/update-motd.d/30-neofetch
-sudo chmod 755 /etc/update-motd.d/10-uname
-sudo chmod 755 /etc/update-motd.d/20-logo
-sudo chmod 755 /etc/update-motd.d/30-neofetch
+write_motd() (
+  local tmp
+  tmp=$(mktemp) || exit 1
+  trap 'rm -f "$tmp"' EXIT
+  cat > "$tmp" || exit 1
+  if ! sudo cmp -s "$tmp" "$1"; then
+    # The input file is readable by the current user.
+    # shellcheck disable=SC2024
+    sudo tee "$1" < "$tmp" > /dev/null || exit 1
+  fi
+  sudo chmod "$2" "$1" || exit 1
+)
 
 # 10-uname -- don't append this one, it may already be there on Debian systems
 # --------------------------------------
-sudo tee /etc/update-motd.d/10-uname > /dev/null <<EOT
+write_motd /etc/update-motd.d/10-uname 755 <<EOT
 #!/bin/sh
 uname -snrvm
 EOT
 
 # 20-logo
 # --------------------------------------
-sudo tee /etc/update-motd.d/20-logo > /dev/null <<EOT
+write_motd /etc/update-motd.d/20-logo 755 <<EOT
 #!/bin/sh
 # -----------------------------------------------------------------------
 # Go to this site, create a logo for this machine's hostname,
@@ -292,7 +364,7 @@ fi
 
 # 30-neofetch
 # --------------------------------------
-sudo tee /etc/update-motd.d/30-neofetch > /dev/null <<EOT
+write_motd /etc/update-motd.d/30-neofetch 755 <<EOT
 #!/bin/sh
 # DO NOT DO THIS HERE! It will run as root instead of the logged in user.
 # Instead, run this under /etc/profile.d/motd.sh
@@ -325,15 +397,15 @@ sudo tee /etc/update-motd.d/30-neofetch > /dev/null <<EOT
 # DO NOT UNCOMMENT THIS!
 #neofetch --config /opt/neofetch/config
 EOT
-sudo touch /etc/profile.d/motd.sh
-sudo chown root:root /etc/profile.d/motd.sh
-sudo chmod 644 /etc/profile.d/motd.sh
-sudo bash -c 'cat > /etc/profile.d/motd.sh << EOF
+write_motd /etc/profile.d/motd.sh 644 <<EOF
 #!/bin/sh
 echo ""
 neowofetch --config /opt/neowofetch/config
-EOF'
-if ! grep -qF '# dotfiles: source /etc/profile' /etc/zsh/zprofile; then
+EOF
+sudo chown root:root /etc/profile.d/motd.sh
+profile_source="^[[:space:]]*(emulate[[:space:]]+sh[[:space:]]+-c[[:space:]]+['\"])?(source|[.])[[:space:]]+['\"]?/etc/profile['\"]?([[:space:];]|$)"
+if [[ ! -e /etc/zsh/zprofile ]] || ! grep -Eq "$profile_source" /etc/zsh/zprofile; then
+  sudo mkdir -p /etc/zsh
   sudo tee -a /etc/zsh/zprofile > /dev/null <<EOT
 # dotfiles: source /etc/profile
 # ---------------------------------------------
@@ -346,9 +418,12 @@ else
   echo "zprofile already sources /etc/profile (no changes)"
 fi
 
-echo ""
-echo "ATTENTION!! Do not log out without first adding an ssh public key to ~/.ssh/authorized_keys or else you will need to connect a keyboard and display in order to log in!"
-echo ""
+if ! grep -qsE '^[[:space:]]*[^[:space:]#]' "$HOME/.ssh/authorized_keys" &&
+   ! grep -qsE '^[[:space:]]*[^[:space:]#]' "$HOME/.ssh/authorized_keys2"; then
+  echo ""
+  echo "ATTENTION!! Do not log out without first adding an ssh public key to ~/.ssh/authorized_keys or else you will need to connect a keyboard and display in order to log in!"
+  echo ""
+fi
 
 echo ""
 sshd_reload_command=sshd
@@ -356,7 +431,9 @@ command -v sshd >/dev/null 2>&1 || sshd_reload_command=/usr/sbin/sshd
 echo "Keep this session open. Check the config and reload sshd manually:"
 echo "  sudo $sshd_reload_command -t && sudo systemctl reload ssh"
 echo "Then test key-based login from a SECOND terminal:"
-echo "  ssh -p $ssh_port $allowed_user@<server-address>"
+login_user=${requested_users[0]%%@*}
+[[ $login_user != *[\*\?]* ]] || login_user='<user>'
+echo "  ssh -p $ssh_port $login_user@<server-address>"
 echo "Only log out after that login succeeds."
 echo ""
 

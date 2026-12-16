@@ -228,7 +228,7 @@ if [[ $installed == "$PAM_PKG_VERSION" ]]; then
   note "package: pam_authelia $installed already installed"
 else
   if [[ $repo_changed == 1 ]] || ! apt-cache policy pam_authelia 2>/dev/null | grep -q apt.authelia.com; then
-    apt-get update -q
+    DEBIAN_FRONTEND=noninteractive apt-get update -q
   fi
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q "pam_authelia=$PAM_PKG_VERSION"
   note "package: pam_authelia $(dpkg-query -W -f='${Version}' pam_authelia) installed (was '${installed:-none}')"
