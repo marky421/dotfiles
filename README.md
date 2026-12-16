@@ -57,6 +57,10 @@ ssh -p '<ssh-port>' '<user>@<server-address>'
 
 Then log out and back in. The server script disables root and password SSH
 login. It adds the supplied users to any existing `AllowUsers` patterns.
+If global `AllowGroups` is set, the script stops unless you pass
+`--allow-users-with-groups` or set `DOTFILES_ALLOWUSERS_FORCE=1`. Users must
+then match both lists. Neither override permits user or group access rules
+inside a `Match` block.
 Keep the original session open until the second login succeeds.
 
 ## Migrating from the old dotfiles repo

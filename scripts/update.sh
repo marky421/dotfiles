@@ -285,15 +285,6 @@ update_nerd_font() (
         ! $tag =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'error resolving latest release tag\n'; exit 1
   fi
-  if [[ ! -e $version_file ]] && (( ${#fonts[@]} > 0 )); then
-    # Assume fonts installed before version tracking are current.
-    if [[ $dry_run == true ]]; then
-      printf 'would record %s for existing fonts\n' "$tag"; exit 0
-    fi
-    mkdir -p "$state_dir" || exit 1
-    printf '%s\n' "$tag" > "$version_file" || exit 1
-    printf 'recorded %s for existing fonts\n' "$tag"; exit 0
-  fi
   if [[ $installed == "$tag" ]] && (( ${#fonts[@]} > 0 )); then
     printf 'up to date\n'; exit 0
   fi

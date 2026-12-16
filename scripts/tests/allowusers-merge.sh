@@ -10,12 +10,14 @@ ln -s "$repo" "$fixture/home/.dotfiles"
 
 # Mirror Debian's Include order without loading or changing any live drop-ins.
 echo "Include $fixture/*.conf" > "$fixture/sshd_config"
+export SSHD_CONFIG="$fixture/sshd_config"
+unset DOTFILES_ALLOWUSERS_FORCE
 target="/etc/ssh/sshd_config.d/10-${fixture##*/}-sshd.conf"
 dropin="$fixture/${target##*/}"
 
 # These functions are exported to the bootstrap subprocess.
 # shellcheck disable=SC2329
-run_init() (
+run_init_args() (
   export fixture target dropin HOME="$fixture/home"
   hostname() { echo "${fixture##*/}"; }
   dpkg() { echo 'Status: install ok installed'; }
@@ -24,8 +26,9 @@ run_init() (
     case $1 in
       */sshd|sshd)
         [[ $2 != "${fail_check:-}" ]] || return 1
-        command sudo "$@" -f "$fixture/sshd_config"
+        command sudo "$@" -f "$SSHD_CONFIG"
         ;;
+      bash) command sudo "$@" ;;
       docker) return 1 ;;
       *)
         if [[ " $* " == *" $target "* ]]; then
@@ -35,11 +38,26 @@ run_init() (
     esac
   }
   export -f hostname dpkg sudo
-  bash "$repo/scripts/init-server.sh" 2222 "$@" > "$fixture/log"
+  bash "$repo/scripts/init-server.sh" "$@" > "$fixture/log"
 )
+
+run_init() {
+  run_init_args 2222 "$@"
+}
 
 expect_users() {
   diff -u <(echo "AllowUsers $1") <(grep '^AllowUsers' "$dropin")
+}
+
+expect_refusal() {
+  local status=0
+  cp "$dropin" "$fixture/previous"
+  run_init "$@" 2>"$fixture/error" || status=$?
+  if (( status != 1 )); then
+    echo "Expected SSH configuration refusal, got status $status" >&2
+    exit 1
+  fi
+  cmp "$fixture/previous" "$dropin"
 }
 
 # Keep the requested account distinct from the names in the fixtures.
@@ -47,6 +65,55 @@ user=$(id -un)
 case $user in before|mark|after|last) user=nobody ;; esac
 run_init "$user"
 expect_users "$user"
+
+cp "$SSHD_CONFIG" "$fixture/main"
+printf 'Match User guest\n  AllowUsers guest\n' | sudo tee "$fixture/80-match.conf" >/dev/null
+sudo chmod 600 "$fixture/80-match.conf"
+expect_refusal "$user@localhost" --allow-users-with-groups
+grep -qF "$fixture/80-match.conf" "$fixture/error"
+grep -qiF 'AllowUsers' "$fixture/error"
+sudo rm "$fixture/80-match.conf"
+
+printf 'Match Address 10.0.2.8\n  dEnYgRoUpS=guests\n' >> "$SSHD_CONFIG"
+expect_refusal "$user@localhost"
+grep -qF "$SSHD_CONFIG" "$fixture/error"
+grep -qiF 'DenyGroups' "$fixture/error"
+
+cp "$fixture/main" "$SSHD_CONFIG"
+printf 'Match User guest\n  Include %s/missing* %s/nested\n' "$fixture" "${fixture#/etc/ssh/}" >> "$SSHD_CONFIG"
+echo "Include \"$fixture/[[:alpha:]]*.rules\" # access rules" > "$fixture/nested"
+echo 'DenyUsers guest' > "$fixture/access.rules"
+DOTFILES_ALLOWUSERS_FORCE=1 expect_refusal "$user@localhost"
+grep -qF "$fixture/access.rules" "$fixture/error"
+grep -qiF 'DenyUsers' "$fixture/error"
+echo "Include $fixture/nested" > "$fixture/access.rules"
+expect_refusal "$user@localhost"
+grep -qF 'Include loop' "$fixture/error"
+ln -s "$fixture/missing" "$fixture/broken.rules"
+printf '  # AllowGroups guests\n  PasswordAuthentication no\n' > "$fixture/access.rules"
+expect_refusal "$user@localhost"
+grep -qF "$fixture/broken.rules" "$fixture/error"
+rm "$fixture/broken.rules"
+run_init "$user@localhost"
+expect_users "$user@localhost $user"
+
+cp "$fixture/main" "$SSHD_CONFIG"
+echo 'AllowGroups admins' > "$fixture/80-groups.conf"
+expect_refusal "$user"
+grep -qF 'AllowGroups' "$fixture/error"
+grep -qF -- '--allow-users-with-groups' "$fixture/error"
+grep -qF 'DOTFILES_ALLOWUSERS_FORCE=1' "$fixture/error"
+run_init_args --allow-users-with-groups 2222 "$user"
+expect_users "$user $user@localhost"
+grep -qF 'AllowGroups' "$fixture/log"
+DOTFILES_ALLOWUSERS_FORCE=1 run_init "$user@localhost"
+expect_users "$user@localhost $user"
+grep -qF 'AllowGroups' "$fixture/log"
+rm "$fixture/80-groups.conf"
+
+printf 'Match Address 10.0.2.8\n  AllowUsers scotty\n' | sudo tee -a "$dropin" >/dev/null
+expect_refusal "$user"
+grep -qF "$dropin" "$fixture/error"
 
 echo 'AllowUsers before mark' > "$fixture/05-before.conf"
 echo 'AllowUsers mark scotty@10.0.2.8' | sudo tee "$dropin" >/dev/null
@@ -81,19 +148,11 @@ fi
 grep -qF 'SSH drop-in changes rolled back' "$fixture/error"
 cmp "$fixture/previous" "$dropin"
 
-printf 'Match Address 10.0.2.8\n  AllowUsers scotty\n' | sudo tee -a "$dropin" >/dev/null
-cp "$dropin" "$fixture/previous"
-if run_init "$user" 2>"$fixture/error"; then
-  echo "Unexpectedly replaced conditional AllowUsers" >&2
-  exit 1
-fi
-cmp "$fixture/previous" "$dropin"
+printf 'Match Address 10.0.2.8\n  PasswordAuthentication no\n' | sudo tee -a "$dropin" >/dev/null
+expect_refusal "$user"
+grep -qF 'Match or Include' "$fixture/error"
 
 echo 'InvalidDirective yes' >> "$fixture/sshd_config"
-if run_init "$user@localhost" 2>"$fixture/error"; then
-  echo "Unexpected success with an invalid sshd configuration" >&2
-  exit 1
-fi
+expect_refusal "$user@localhost"
 grep -qF 'cannot determine effective AllowUsers' "$fixture/error"
-cmp "$fixture/previous" "$dropin"
 echo "AllowUsers merge tests passed"

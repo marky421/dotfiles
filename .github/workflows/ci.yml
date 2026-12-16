@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y shellcheck zsh
       - run: |
-          for file in scripts/*.sh scripts/lib/*.sh; do
+          for file in scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh; do
             if [ "$file" != scripts/init-mac-work.sh ]; then
               shellcheck "$file" || exit "$?"
             fi
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:latest
     steps:
-      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates python3
+      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates python3 unzip
       - uses: actions/checkout@v7
         with:
           path: dotfiles
@@ -76,6 +76,8 @@ jobs:
           mkdir -p /run/sshd
           /usr/sbin/sshd -t
       - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh'
+      - run: su - tester -c '~/.dotfiles/scripts/tests/zprofile-detect.sh'
+      - run: su - tester -c '~/.dotfiles/scripts/tests/font-version.sh'
 
   gitleaks:
     runs-on: ubuntu-latest

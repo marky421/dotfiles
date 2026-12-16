@@ -199,13 +199,15 @@ install_speedtest() (
 )
 
 install_nerd_font() (
-  local tmp release_url tag download_url existing=false
+  local tmp release_url tag download_url
   local version_file="$HOME/.local/state/dotfiles/nerd-font-version"
   # An empty marker means a previous install needs to be retried.
   if [[ ! -e $version_file || -s $version_file ]] && compgen -G "$font_dir/*SauceCodePro*" >/dev/null; then
     echo "SauceCodePro font already installed (no changes)"
     [[ -s $version_file ]] && exit 0
-    existing=true
+    mkdir -p "${version_file%/*}" || exit 1
+    echo unknown > "$version_file" || exit 1
+    exit 0
   fi
   release_url=$(curl_https -fsSLI -o /dev/null -w '%{url_effective}' \
     https://github.com/ryanoasis/nerd-fonts/releases/latest) || exit 1
@@ -215,10 +217,6 @@ install_nerd_font() (
     exit 1
   fi
   mkdir -p "$HOME/.local/state/dotfiles" || exit 1
-  if [[ $existing == true ]]; then
-    printf '%s\n' "$tag" > "$version_file" || exit 1
-    exit 0
-  fi
   # Resolve latest once so SourceCodePro.zip and SHA-256.txt are from the same release.
   tmp=$(mktemp -d) || exit 1
   trap 'rm -rf "$tmp"' EXIT
