@@ -2,13 +2,16 @@
 
 usage() {
   cat <<'EOF_USAGE'
-Usage: init-server.sh <ssh-port> <allowed-user>
+Usage: init-server.sh [--allow-users-with-groups] <ssh-port> <allowed-user>
 
   <ssh-port>      Argument 1, else env SSH_PORT, else asked. Integer 1-65535.
   <allowed-user>  Argument 2, else env SSH_ALLOWED_USER, else asked.
                   One or more user or user@host patterns, separated by spaces or commas.
                   Quote lists and wildcards (* and ?). Literal users must exist and cannot be root.
                   Existing AllowUsers patterns are preserved.
+  --allow-users-with-groups
+                  Permit global AllowGroups (also DOTFILES_ALLOWUSERS_FORCE=1).
+                  Users must satisfy both lists. Conditional access rules still abort setup.
   -h, --help      Show this help and exit.
 
 Example: ./init-server.sh 2222 alice     (use your own values)
@@ -21,11 +24,16 @@ fail_usage() {
   exit 2
 }
 
+allow_users_with_groups=${DOTFILES_ALLOWUSERS_FORCE:-0}
+positionals=()
 for arg in "$@"; do
   case $arg in
     -h|--help) usage; exit 0 ;;
+    --allow-users-with-groups) allow_users_with_groups=1 ;;
+    *) positionals+=("$arg") ;;
   esac
 done
+set -- "${positionals[@]}"
 if (( $# > 2 )); then
   fail_usage "Expected at most two arguments: <ssh-port> <allowed-user>."
 fi
@@ -79,6 +87,58 @@ for pattern in "${requested_users[@]}"; do
     fail_usage "Refusing unknown allowed user '$user': the user must exist on this host to avoid a lock-out."
   fi
 done
+
+# sshd -T omits conditional access rules. Scan before making any changes.
+# SSHD_CONFIG is a test hook for the fixture's main config.
+check_sshd_matches() {
+  sudo bash -s -- "${SSHD_CONFIG:-/etc/ssh/sshd_config}" <<'BASH'
+shopt -s nullglob
+directive="^[[:space:]]*['\"]?([[:alpha:]]+)['\"]?([[:space:]]*=[[:space:]]*|[[:space:]]+|$)(.*)$"
+word="^(\"([^\"]*)\"|'([^']*)'|(([^[:space:]\"'\\\\]|\\\\.)+))([[:space:]]+|$)"
+
+scan() {
+  local file=$1 in_match=$2 depth=$3 contents line keyword args pattern path
+  # Expand Include globs as root, without splitting paths on whitespace.
+  local IFS=
+  if (( depth > 16 )); then
+    echo "ERROR: SSH Include loop or excessive depth at $file" >&2
+    exit 1
+  fi
+  contents=$(cat -- "$file") || exit 1
+  while read -r line; do
+    [[ $line =~ $directive ]] || continue
+    keyword=${BASH_REMATCH[1]}
+    args=${BASH_REMATCH[3]}
+    case ${keyword,,} in
+      match) in_match=1 ;;
+      allowusers|allowgroups|denyusers|denygroups)
+        if (( in_match )); then
+          echo "ERROR: refusing to rewrite the SSH drop-in: $keyword inside Match in $file" >&2
+          exit 1
+        fi
+        ;;
+      include)
+        while [[ -n $args && $args != \#* ]]; do
+          if [[ ! $args =~ $word ]]; then
+            echo "ERROR: cannot parse Include in $file" >&2
+            exit 1
+          fi
+          pattern=${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}
+          pattern=${pattern//\\ / }
+          args=${args:${#BASH_REMATCH[0]}}
+          [[ $pattern == /* ]] || pattern=/etc/ssh/$pattern
+          for path in $pattern; do
+            scan "$path" "$in_match" "$((depth + 1))"
+          done
+        done
+        ;;
+    esac
+  done <<< "$contents"
+}
+scan "$1" 0 0
+BASH
+}
+check_sshd_matches || exit 1
 
 echo "Initializing new Debian server..."
 
@@ -215,6 +275,14 @@ configure_sshd() (
     echo "ERROR: cannot determine effective AllowUsers. Refusing to rewrite the SSH drop-in." >&2
     exit 1
   fi
+  if grep -q '^allowgroups ' <<< "$effective"; then
+    if [[ $allow_users_with_groups != 1 ]]; then
+      echo "ERROR: AllowGroups is set. Adding AllowUsers requires users to match both lists." >&2
+      echo "To proceed, pass --allow-users-with-groups or set DOTFILES_ALLOWUSERS_FORCE=1." >&2
+      exit 1
+    fi
+    echo "NOTICE: overriding the AllowGroups check. Users must match both AllowUsers and AllowGroups."
+  fi
   while read -r keyword pattern; do
     [[ $keyword == allowusers ]] || continue
     if ! add_allowed_user "$pattern"; then
@@ -250,7 +318,7 @@ EOT
     if sudo cmp -s "$tmp/sshd.conf" "$sshd_conf"; then
       echo "SSH drop-in already configured (no changes)"
     else
-      # The global dump omits conditional rules, including those in nested files.
+      # Replacing this file would also discard unrelated Match or Include rules.
       if ! sudo awk 'tolower($1) ~ /^(match|include)(=|$)/ { exit 1 }' "$sshd_conf"; then
         echo "ERROR: cannot safely replace an unreadable SSH drop-in or one with Match or Include rules." >&2
         exit 1
@@ -403,10 +471,30 @@ echo ""
 neowofetch --config /opt/neowofetch/config
 EOF
 sudo chown root:root /etc/profile.d/motd.sh
-profile_source="^[[:space:]]*(emulate[[:space:]]+sh[[:space:]]+-c[[:space:]]+['\"])?(source|[.])[[:space:]]+['\"]?/etc/profile['\"]?([[:space:];]|$)"
-if [[ ! -e /etc/zsh/zprofile ]] || ! grep -Eq "$profile_source" /etc/zsh/zprofile; then
+
+zprofile_sources_profile() {
+  sudo cat /etc/zsh/zprofile 2>/dev/null | awk '
+    {
+      sub(/(^|[[:space:]])#.*/, "")
+      # Unwrap the supported emulate command and quoted paths before
+      # ignoring other quoted strings, which may contain separators.
+      gsub(/emulate[[:space:]]+sh[[:space:]]+-c[[:space:]]+["\047](source|[.])[[:space:]]+\/etc\/profile["\047]/, "source /etc/profile")
+      gsub(/["\047]\/etc\/profile["\047]/, "/etc/profile")
+      gsub(/"[^"]*"|\047[^\047]*\047/, "_")
+      n = split($0, commands, /&&|[|][|]|;/)
+      for (i = 1; i <= n; i++) {
+        sub(/^[[:space:]]*((then|else|do|[{])[[:space:]]+)*/, "", commands[i])
+        if (commands[i] ~ /^(source|[.])[[:space:]]+\/etc\/profile([[:space:]]|$)/) found = 1
+      }
+    }
+    END { exit !found }
+  '
+}
+
+if ! zprofile_sources_profile; then
   sudo mkdir -p /etc/zsh
   sudo tee -a /etc/zsh/zprofile > /dev/null <<EOT
+
 # dotfiles: source /etc/profile
 # ---------------------------------------------
 # Source /etc/profile, and in turn all scripts
