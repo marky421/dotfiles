@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:latest
     steps:
-      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates python3 unzip
+      - run: apt-get update && apt-get install -y sudo git curl zsh openssh-server rsync ca-certificates python3 unzip util-linux
       - uses: actions/checkout@v7
         with:
           path: dotfiles
@@ -78,6 +78,7 @@ jobs:
       - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/zprofile-detect.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/font-version.sh'
+      - run: su - tester -c '~/.dotfiles/scripts/tests/root-guard.sh'
 
   gitleaks:
     runs-on: ubuntu-latest

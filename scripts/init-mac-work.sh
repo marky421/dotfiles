@@ -4,6 +4,11 @@
 # Mark Spain
 # ----------------------------------------------------------------------
 
+if [[ $EUID -eq 0 ]]; then
+  echo "init-mac-work.sh: refusing to run as root. Run it as your normal user; it uses sudo where needed." >&2
+  exit 1
+fi
+
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 # shellcheck source=lib/brew-env.sh disable=SC1091
 . "$script_dir/lib/brew-env.sh"
