@@ -75,7 +75,9 @@ jobs:
       - run: |
           mkdir -p /run/sshd
           /usr/sbin/sshd -t
-      - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh'
+      - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh &&
+          ~/.dotfiles/scripts/tests/jit-sudoers.sh &&
+          ~/.dotfiles/scripts/tests/setup-jit-user.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/zprofile-detect.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/font-version.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/motd-larry3d.sh'
