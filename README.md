@@ -3,6 +3,7 @@
 Mark Spain's shell and workstation setup, installed at `~/.dotfiles`: zsh with
 Oh My Zsh and Powerlevel10k or Starship, tmux, Vim, Git, and terminal configs.
 Bootstrap scripts cover macOS with Homebrew and Debian/Ubuntu servers.
+Run the setup scripts as your normal user, not root; they use `sudo` where needed.
 
 ## Quick install
 

@@ -34,6 +34,10 @@ for arg in "$@"; do
   esac
 done
 set -- "${positionals[@]}"
+if [[ $EUID -eq 0 ]]; then
+  echo "init-server.sh: refusing to run as root. Run it as your normal user; it uses sudo where needed." >&2
+  exit 1
+fi
 if (( $# > 2 )); then
   fail_usage "Expected at most two arguments: <ssh-port> <allowed-user>."
 fi
