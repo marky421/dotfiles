@@ -7,13 +7,15 @@ trap 'rm -rf "$fixture"' EXIT
 home="$fixture/home"
 mkdir -p "$home" "$fixture/bin"
 
-if ! command -v unshare >/dev/null 2>&1; then
-  echo "root guard tests require unshare (util-linux)" >&2
-  exit 1
-fi
-if ! unshare -r true; then
-  echo "root guard tests require working user namespaces (unshare -r)" >&2
-  exit 1
+if (( EUID != 0 )); then
+  if ! command -v unshare >/dev/null 2>&1; then
+    echo "root guard tests require uid 0 or unshare (util-linux) with working user namespaces" >&2
+    exit 1
+  fi
+  if ! unshare -r true; then
+    echo "root guard tests require uid 0 or working user namespaces (unshare -r)" >&2
+    exit 1
+  fi
 fi
 
 # Keep a missing guard from making host changes if a script gets past startup.
@@ -30,9 +32,23 @@ chmod +x "$fixture/bin/sudo" "$fixture/bin/brew"
 run_as_root() {
   local script="$1" output="$fixture/output" errors="$fixture/errors"
   shift
-  if unshare -r env HOME="$home" USER=root PATH="$fixture/bin:/usr/bin:/bin" \
-    bash "$repo/scripts/$script" "$@" >"$output" 2>"$errors"; then
+  local -a command
+  if (( EUID == 0 )); then
+    command=(env HOME="$home" USER=root PATH="$fixture/bin:/usr/bin:/bin" \
+      bash "$repo/scripts/$script" "$@")
+  else
+    command=(unshare -r env HOME="$home" USER=root PATH="$fixture/bin:/usr/bin:/bin" \
+      bash "$repo/scripts/$script" "$@")
+  fi
+  local status=0
+  "${command[@]}" >"$output" 2>"$errors" || status=$?
+  if (( status == 0 )); then
     echo "$script unexpectedly succeeded as root" >&2
+    return 1
+  fi
+  if (( status != 1 )); then
+    echo "$script exited with status $status as root; expected 1" >&2
+    cat "$errors" >&2
     return 1
   fi
   if ! grep -Fq "$script: refusing to run as root. Run it as your normal user; it uses sudo where needed." "$errors"; then

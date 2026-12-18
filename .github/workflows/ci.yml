@@ -78,7 +78,7 @@ jobs:
       - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/zprofile-detect.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/font-version.sh'
-      - run: su - tester -c '~/.dotfiles/scripts/tests/root-guard.sh'
+      - run: bash /home/tester/.dotfiles/scripts/tests/root-guard.sh
 
   gitleaks:
     runs-on: ubuntu-latest
