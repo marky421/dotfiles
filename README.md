@@ -117,7 +117,9 @@ git clone --recurse-submodules https://github.com/marky421/dotfiles.git ~/.dotfi
   Literal users must exist and cannot be root. It checks the new drop-in with
   `sshd -t`, restoring the previous drop-in if validation fails. Reloading is
   manual. It also configures MOTD/neowofetch and generates a figlet banner through
-  a one-shot Alpine container, preserving an existing nonempty banner.
+  a one-shot Alpine container. It keeps any nonempty `/etc/update-motd.d/logo.txt`.
+  To replace an old standard-font banner with Larry 3D, delete that file and
+  rerun `init-server.sh`.
 - **`scripts/jit-sudo-init.sh`** configures Authelia-approved sudo; see
   [JIT sudo setup](#jit-sudo-setup-scriptsjit-sudo-initsh) below.
 
