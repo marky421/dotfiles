@@ -3,7 +3,7 @@
 # scripts/jit-sudo-init.sh  (dotfiles)
 # Sets up just-in-time (JIT) sudo for one user on a Debian or Ubuntu server:
 # Authelia apt repo + key, pam_authelia 0.1.2-1, /etc/pam.d/sudo-<username>-jit,
-# /etc/sudoers.d/<username>-jit.
+# /etc/sudoers.d/<username>-jit (disables mail_badpass for this user).
 #
 # Usage (from a clone of this repo):
 #   sudo bash scripts/jit-sudo-init.sh <authelia-url> <username>
@@ -51,6 +51,8 @@ Inputs:
                   and the sudoers rules.
 
 A missing input is prompted for when a terminal (/dev/tty) is available.
+The sudoers file disables mail_badpass for this user so failed JIT probes
+do not generate local mail.
 
 Options:
   -h, --help      Show this help and exit.
@@ -162,6 +164,7 @@ cat > "$WORK/sudoers-jit.tmpl" <<'EOF_SUDOERS'
 # JIT sudo for @JIT_USER@. Approval via Authelia (pam_authelia device flow).
 # If a @JIT_USER@-readonly file with NOPASSWD rules exists, it sorts after this one and its rules win for their commands.
 Defaults:@JIT_USER@ pam_service=sudo-@JIT_USER@-jit, timestamp_type=global, timestamp_timeout=120, passwd_tries=1
+Defaults:@JIT_USER@ !mail_badpass
 @JIT_USER@ ALL=(ALL) PASSWD: ALL
 EOF_SUDOERS
 render "$WORK/sudoers-jit.tmpl" "$WORK/sudoers-jit"

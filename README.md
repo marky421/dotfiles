@@ -118,6 +118,7 @@ git clone --recurse-submodules https://github.com/marky421/dotfiles.git ~/.dotfi
   `sshd -t`, restoring the previous drop-in if validation fails. Reloading is
   manual. It also configures MOTD/neowofetch and generates a figlet banner through
   a one-shot Alpine container, preserving an existing nonempty banner.
+- **`scripts/setup-jit-user.sh`** sets up [SSH access for a JIT user](#ssh-access-for-a-jit-user).
 - **`scripts/jit-sudo-init.sh`** configures Authelia-approved sudo; see
   [JIT sudo setup](#jit-sudo-setup-scriptsjit-sudo-initsh) below.
 
@@ -214,6 +215,51 @@ CI runs on every pull request but is not a required check yet.
 Keep contributions scoped, use placeholders for private host settings, and keep
 secrets and licenses out of the repo.
 
+## SSH access for a JIT user
+
+After `init-server.sh`, run this from the clone on the server with the user's
+public key. Replace the example address with the source address the server sees.
+Keep your current session open until a new SSH login succeeds.
+
+```sh
+sudo bash scripts/setup-jit-user.sh alice --ssh-key-file ./alice.pub --from-ip 203.0.113.10
+```
+
+For an inline key without a source restriction, use this command instead.
+
+```sh
+sudo bash scripts/setup-jit-user.sh alice --ssh-key "$(cat ./alice.pub)"
+```
+
+This requires Python 3, OpenSSH and `flock`. It creates a password-disabled account
+if missing and keeps an existing account's password and shell. The account
+must own its home and have a group of the same name. The script installs one
+public key in `.ssh/authorized_keys` under the home listed in the passwd
+database. It refuses keys with supplied options and symlinks along the
+destination path. It does not grant sudo access.
+
+`--from-ip` accepts an IPv4 or IPv6 address or a network CIDR such as
+`2001:db8::/32`. It sets `from="203.0.113.10"` on the key and adds
+`alice@203.0.113.10` to `AllowUsers` for the first example. Supplying
+`--from-ip` again updates the same key's restriction in place. Omitting it
+preserves the existing key entry and all its options. The script uses the
+key's existing `from=` address or CIDR for `AllowUsers`, or the bare username
+for a new or unrestricted key. If the restriction cannot be reduced to a
+single IP address or CIDR, setup stops. Existing `AllowUsers` tokens remain
+in place, including any broader access rules.
+
+The main SSH config must globally include `sshd_config.d/*.conf`. The
+`/etc/ssh/sshd_config.d/10-$(hostname)-sshd.conf` drop-in must have exactly
+one `AllowUsers` line and no `Match` or `Include` directives. If `AllowGroups`
+is set, check group membership before using `--allow-users-with-groups` or
+`DOTFILES_ALLOWUSERS_FORCE=1`. Both lists still apply.
+
+The script backs up changed drop-ins under `/opt/jit-sudo-backups/`, restores
+the previous drop-in if `sshd -t` fails, and reloads SSH only after a validated
+change. Account and key changes survive a failed SSH validation. If reload
+fails, the validated file stays on disk. Fix the service issue and retry
+`sudo systemctl reload ssh` before testing the new login.
+
 ## JIT sudo setup (scripts/jit-sudo-init.sh)
 
 `scripts/jit-sudo-init.sh` sets up just-in-time (JIT) sudo for one user on a
@@ -221,7 +267,9 @@ Debian or Ubuntu server. It adds Authelia's public apt repository and signing
 key, installs `pam_authelia` 0.1.2-1 (pinned), and writes a PAM service
 `/etc/pam.d/sudo-<username>-jit` and a sudoers drop-in
 `/etc/sudoers.d/<username>-jit`, so that user's sudo is approved through the
-Authelia device-code flow. It is idempotent: anything already in the wanted
+Authelia device-code flow. The drop-in sets `Defaults:<username> !mail_badpass`
+so failed JIT probes do not generate local mail for that user. Rerun the
+command to update an existing drop-in. Anything already in the wanted
 state is left alone, and only files that will change are backed up.
 
 Requirements:
