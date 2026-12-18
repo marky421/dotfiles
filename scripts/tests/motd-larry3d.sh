@@ -18,19 +18,18 @@ sudo() {
   case $1 in
     docker)
       if [[ $2 == info ]]; then return 0; fi
-      [[ $2 == run && $3 == --rm && $4 == -v &&
-         $5 == "$fixture/fonts/larry3d.flf:/tmp/larry3d.flf:ro" &&
-         $6 == alpine:latest && $7 == sh && $8 == -c && ${11} == hotplate ]] || return 1
+      [[ $# == 10 && $2 == run && $3 == --rm && $4 == -i &&
+         $5 == alpine:latest && $6 == sh && $7 == -c && $9 == sh && ${10} == hotplate ]] || return 1
       # The positional parameter must stay literal until sh runs.
       # shellcheck disable=SC2016
-      [[ $9 == *'figlet -f /tmp/larry3d.flf "$1"'* ]] || return 1
+      [[ $8 == *'figlet -f /tmp/larry3d.flf "$1"'* ]] || return 1
       touch "$fixture/checked"
       if [[ $partial == yes ]]; then
         echo "partial banner"
         return 1
       fi
-      # Run the container shell code locally with apk disabled and the mount mapped.
-      (cd "$fixture" && sh -c "apk() { :; }; ${9//\/tmp\//fonts/}" "${@:10}")
+      # Inherit stdin and keep the container's /tmp separate from the source font.
+      (cd "$fixture" && sh -c "apk() { :; }; ${8//\/tmp\//./}" "${@:9}")
       ;;
     mktemp|tee|chmod|mv|rm) "$@" ;;
     *) return 1 ;;
@@ -54,7 +53,7 @@ expect_failure
 echo invalid > "$fixture/fonts/larry3d.flf"
 expect_failure
 [[ -e $fixture/checked ]]
-echo "MOTD mount and failure checks passed"
+echo "MOTD invocation and failure checks passed"
 
 if ! command -v figlet >/dev/null; then
   echo "SKIP: rendering hotplate requires local figlet"
@@ -65,6 +64,7 @@ partial=no
 expect_failure
 cp "$font" "$fixture/fonts/larry3d.flf"
 run_banner
+cmp "$font" "$fixture/larry3d.flf"
 figlet -f "$font" hotplate > "$fixture/expected"
 figlet -f standard hotplate > "$fixture/standard"
 cmp "$fixture/expected" "$logo"

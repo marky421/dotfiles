@@ -425,8 +425,11 @@ if [[ ! -s $LOGO ]]; then
       tmp=$(sudo mktemp "$LOGO.XXXXXXXX") || exit 1
       trap 'sudo rm -f "$tmp"' EXIT
       # Positional argument keeps the hostname out of the container's shell code.
-      sudo docker run --rm -v "$font:/tmp/larry3d.flf:ro" alpine:latest sh -c \
-        'apk add -q figlet >/dev/null && figlet -f /tmp/larry3d.flf "$1"' sh "$(hostname)" \
+      # The caller reads the font locally even when the daemon is remote.
+      # shellcheck disable=SC2024
+      sudo docker run --rm -i alpine:latest sh -c \
+        'cat > /tmp/larry3d.flf && apk add -q figlet </dev/null >/dev/null && figlet -f /tmp/larry3d.flf "$1"' \
+        sh "$(hostname)" < "$font" \
         | sudo tee "$tmp" >/dev/null || exit 1
       [[ -s $tmp ]] && sudo chmod 644 "$tmp" && sudo mv -fT "$tmp" "$LOGO"
     ); then
