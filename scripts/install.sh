@@ -7,6 +7,11 @@
 # dotfiles in ~/.dotfiles
 # ----------------------------------------------------------------------
 
+if [[ $EUID -eq 0 ]]; then
+  echo "install.sh: refusing to run as root. Run it as your normal user; it uses sudo where needed." >&2
+  exit 1
+fi
+
 echo "Running install.sh"
 export GIT_TERMINAL_PROMPT=0
 

@@ -34,6 +34,10 @@ for arg in "$@"; do
   esac
 done
 set -- "${positionals[@]}"
+if [[ $EUID -eq 0 ]]; then
+  echo "init-server.sh: refusing to run as root. Run it as your normal user; it uses sudo where needed." >&2
+  exit 1
+fi
 if (( $# > 2 )); then
   fail_usage "Expected at most two arguments: <ssh-port> <allowed-user>."
 fi
@@ -413,15 +417,27 @@ EOT
 LOGO=/etc/update-motd.d/logo.txt
 if [[ ! -s $LOGO ]]; then
   if sudo docker info >/dev/null 2>&1; then
-    # Positional argument keeps the hostname out of the container's shell code.
-    if ! (set -o pipefail
-      sudo docker run --rm alpine:latest sh -c \
-        'apk add -q figlet >/dev/null && { figlet -f "Larry 3D" "$1" || figlet "$1"; }' sh "$(hostname)" \
-        | sudo tee "$LOGO" >/dev/null
+    if ! (
+      set -o pipefail
+      script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+      font="$script_dir/fonts/larry3d.flf"
+      if [[ ! -f $font || ! -r $font ]]; then
+        echo "WARNING: missing or unreadable Larry 3D font: $font" >&2
+        exit 0
+      fi
+      # Publish only complete output so a failed run can be retried.
+      tmp=$(sudo mktemp "$LOGO.XXXXXXXX") || exit 1
+      trap 'sudo rm -f "$tmp"' EXIT
+      # Positional argument keeps the hostname out of the container's shell code.
+      # The caller reads the font locally even when the daemon is remote.
+      # shellcheck disable=SC2024
+      sudo docker run --rm -i alpine:latest sh -c \
+        'cat > /tmp/larry3d.flf && apk add -q figlet </dev/null >/dev/null && figlet -f /tmp/larry3d.flf "$1"' \
+        sh "$(hostname)" < "$font" \
+        | sudo tee "$tmp" >/dev/null || exit 1
+      [[ -s $tmp ]] && sudo chmod 644 "$tmp" && sudo mv -fT "$tmp" "$LOGO"
     ); then
-      echo "WARNING: failed to generate the MOTD banner." >&2
-    else
-      sudo chmod 644 "$LOGO"
+      echo "WARNING: failed to generate the Larry 3D MOTD banner." >&2
     fi
   else
     echo "Skipping MOTD banner: Docker daemon not available"

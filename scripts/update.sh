@@ -19,6 +19,11 @@ for arg in "$@"; do
   esac
 done
 
+if [[ $EUID -eq 0 ]]; then
+  echo "update.sh: refusing to run as root. Run it as your normal user; it uses sudo where needed." >&2
+  exit 1
+fi
+
 changed=() skipped=() errors=()
 current=0
 state_dir="$HOME/.local/state/dotfiles"
