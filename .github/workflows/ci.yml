@@ -76,6 +76,7 @@ jobs:
           mkdir -p /run/sshd
           /usr/sbin/sshd -t
       - run: su - tester -c '~/.dotfiles/scripts/tests/allowusers-merge.sh &&
+          ~/.dotfiles/scripts/tests/jit-sudo-pam-pkg.sh &&
           ~/.dotfiles/scripts/tests/jit-sudoers.sh &&
           ~/.dotfiles/scripts/tests/setup-jit-user.sh'
       - run: su - tester -c '~/.dotfiles/scripts/tests/zprofile-detect.sh'

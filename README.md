@@ -267,7 +267,8 @@ fails, the validated file stays on disk. Fix the service issue and retry
 
 `scripts/jit-sudo-init.sh` sets up just-in-time (JIT) sudo for one user on a
 Debian or Ubuntu server. It adds Authelia's public apt repository and signing
-key, installs `pam_authelia` 0.1.2-1 (pinned), and writes a PAM service
+key, installs the latest `pam_authelia` from that repository (unpinned, not
+held), and writes a PAM service
 `/etc/pam.d/sudo-<username>-jit` and a sudoers drop-in
 `/etc/sudoers.d/<username>-jit`, so that user's sudo is approved through the
 Authelia device-code flow. The drop-in sets `Defaults:<username> !mail_badpass`

@@ -2,7 +2,7 @@
 # ----------------------------------------------------------------------
 # scripts/jit-sudo-init.sh  (dotfiles)
 # Sets up just-in-time (JIT) sudo for one user on a Debian or Ubuntu server:
-# Authelia apt repo + key, pam_authelia 0.1.2-1, /etc/pam.d/sudo-<username>-jit,
+# Authelia apt repo + key, pam_authelia, /etc/pam.d/sudo-<username>-jit,
 # /etc/sudoers.d/<username>-jit (disables mail_badpass for this user).
 #
 # Usage (from a clone of this repo):
@@ -81,7 +81,6 @@ for arg in "$@"; do
   esac
 done
 
-PAM_PKG_VERSION="0.1.2-1"
 KEY_URL="https://www.authelia.com/keys/authelia-security.gpg"
 KEY_FPR="192085915BD608A458AC58DCE461FA1531286EEA"
 KEY_DST="/etc/apt/keyrings/authelia-security.gpg"
@@ -171,7 +170,7 @@ render "$WORK/sudoers-jit.tmpl" "$WORK/sudoers-jit"
 printf 'Types: deb\nURIs: https://apt.authelia.com\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/authelia-security.gpg\n' > "$WORK/authelia.sources"
 
 # ---------- preflight ----------
-for c in curl gpg apt-get apt-mark dpkg-query install cmp; do
+for c in curl gpg apt-get dpkg-query install cmp; do
   command -v "$c" >/dev/null || { echo "missing command: $c" >&2; exit 1; }
 done
 [[ -x $VISUDO ]] || { echo "no visudo found" >&2; exit 1; }
@@ -225,23 +224,16 @@ else
   changed=1
 fi
 
-# ---------- 3. pam_authelia package (pinned) ----------
-installed=$(dpkg-query -W -f='${Version}' pam_authelia 2>/dev/null || true)
-if [[ $installed == "$PAM_PKG_VERSION" ]]; then
+# ---------- 3. pam_authelia package ----------
+if [[ $(dpkg-query -W -f='${Status}' pam_authelia 2>/dev/null || true) == @(install|hold)" ok installed" ]]; then
+  installed=$(dpkg-query -W -f='${Version}' pam_authelia)
   note "package: pam_authelia $installed already installed"
 else
   if [[ $repo_changed == 1 ]] || ! apt-cache policy pam_authelia 2>/dev/null | grep -q apt.authelia.com; then
     DEBIAN_FRONTEND=noninteractive apt-get update -q
   fi
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "pam_authelia=$PAM_PKG_VERSION"
-  note "package: pam_authelia $(dpkg-query -W -f='${Version}' pam_authelia) installed (was '${installed:-none}')"
-  changed=1
-fi
-if apt-mark showhold pam_authelia | grep -qx pam_authelia; then
-  note "package: pam_authelia already held"
-else
-  apt-mark hold pam_authelia
-  note "package: pam_authelia held"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q pam_authelia
+  note "package: pam_authelia $(dpkg-query -W -f='${Version}' pam_authelia) installed (was 'none')"
   changed=1
 fi
 
