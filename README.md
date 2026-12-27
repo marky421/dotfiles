@@ -97,7 +97,7 @@ git clone --recurse-submodules https://github.com/marky421/dotfiles.git ~/.dotfi
   their paths relative to HOME. Existing local settings are kept. A second run
   keeps installed tools and correct links and reports them as unchanged; updates
   belong to `dotfiles update`. On Linux it also sets the login shell to zsh.
-- **`scripts/init-mac-personal.sh`** installs 40 casks, 43 formulae, and 17 App
+- **`scripts/init-mac-personal.sh`** installs 41 casks, 43 formulae, and 17 App
   Store apps via `mas`. Categories include development (Git, Python, Neovim,
   VS Code, Docker Desktop, Xcode), terminals (Ghostty as the primary, plus iTerm2 and WezTerm), system
   utilities (iStat Menus, Lunar, SauceCodePro Nerd Font), browsers, media, games,
