@@ -148,6 +148,7 @@ casks=(
   nvidia-geforce-now
   permute
   plex
+  quicklook-video
   raspberry-pi-imager
   steam
   sublime-text
