@@ -152,6 +152,7 @@ casks=(
   raspberry-pi-imager
   steam
   sublime-text
+  tailscale-app
   the-unarchiver
   transmission
   transmit

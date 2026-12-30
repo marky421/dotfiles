@@ -25,6 +25,9 @@ and `HOMEBREW_NO_ASK=1` disables Homebrew's installation confirmation. Without a
 App Store sign-in, the personal bootstrap skips all 17 App Store apps with one
 message: “No Apple ID signed in to the App Store; skipping App Store installs...”.
 Sign in to the App Store and re-run `scripts/init-mac-personal.sh` to install them.
+The personal Mac bootstrap also installs Tailscale's standalone app with the
+Homebrew `tailscale-app` cask. Sign in through the app when you want to join a
+tailnet.
 
 ### Debian server
 
@@ -64,6 +67,18 @@ then match both lists. Neither override permits user or group access rules
 inside a `Match` block.
 Keep the original session open until the second login succeeds.
 
+The server bootstrap installs Tailscale from its official apt repository and
+enables `tailscaled`. To join your tailnet, replace `<host>` with the server's
+hostname and run:
+
+```sh
+sudo tailscale up --hostname=<host> --accept-dns=false --advertise-tags=tag:server
+```
+
+This join command does not use `--ssh` and does not advertise or accept routes.
+`--accept-dns=false` keeps the server's existing DNS configuration. Tailscale
+updates arrive through normal apt upgrades.
+
 ## Migrating from the old dotfiles repo
 
 The histories are unrelated, so start with a fresh clone. Choose another
@@ -97,7 +112,7 @@ git clone --recurse-submodules https://github.com/marky421/dotfiles.git ~/.dotfi
   their paths relative to HOME. Existing local settings are kept. A second run
   keeps installed tools and correct links and reports them as unchanged; updates
   belong to `dotfiles update`. On Linux it also sets the login shell to zsh.
-- **`scripts/init-mac-personal.sh`** installs 41 casks, 43 formulae, and 17 App
+- **`scripts/init-mac-personal.sh`** installs 42 casks, 43 formulae, and 17 App
   Store apps via `mas`. Categories include development (Git, Python, Neovim,
   VS Code, Docker Desktop, Xcode), terminals (Ghostty as the primary, plus iTerm2 and WezTerm), system
   utilities (iStat Menus, Lunar, SauceCodePro Nerd Font), browsers, media, games,
@@ -111,7 +126,8 @@ git clone --recurse-submodules https://github.com/marky421/dotfiles.git ~/.dotfi
   Docker, VS Code, Zoom, and window/display utilities, plus supporting
   formulae. Only a syntax fix has been applied so far; a work-machine inventory
   and cleanup are pending, so its package list and legacy commands need review.
-- **`scripts/init-server.sh`** installs Docker from its signed apt repository
+- **`scripts/init-server.sh`** installs Tailscale from its official signed apt
+  repository without joining a tailnet, and Docker from its signed apt repository
   after checking the signing-key fingerprint. Arguments take precedence over
   `SSH_PORT` and `SSH_ALLOWED_USER`, then interactive prompts. It validates the
   port and accepts space- or comma-separated `user` or `user@host` patterns.

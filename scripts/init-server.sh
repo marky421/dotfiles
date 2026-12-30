@@ -146,6 +146,84 @@ check_sshd_matches || exit 1
 
 echo "Initializing new Debian server..."
 
+# Install Tailscale from its official apt repository. Never join a tailnet here;
+# signing in is a deliberate manual step after setup.
+install_tailscale() (
+  set -euo pipefail
+  local ID VERSION_CODENAME distro codename arch key_url list_url source_line tmp key_status list_status
+  local keyring=/usr/share/keyrings/tailscale-archive-keyring.gpg
+  local source=/etc/apt/sources.list.d/tailscale.list
+
+  # shellcheck source=/dev/null
+  . /etc/os-release || { echo "Unable to read /etc/os-release for Tailscale." >&2; exit 1; }
+  distro=${ID:-}
+  codename=${VERSION_CODENAME:-}
+  case $distro in
+    ubuntu|debian|raspbian) ;;
+    *) echo "Skipping Tailscale: unsupported distro '$distro'." >&2; exit 0 ;;
+  esac
+  if [[ ! $codename =~ ^[a-z0-9-]+$ ]]; then
+    echo "Skipping Tailscale: missing or invalid distro codename." >&2
+    exit 0
+  fi
+
+  arch=$(dpkg --print-architecture) || { echo "Unable to determine the Debian architecture." >&2; exit 1; }
+  case $arch in
+    amd64|arm64|armhf|i386|mips|mips64|mips64el|mips64le|mipsel|riscv64) ;;
+    *) echo "Skipping Tailscale: unsupported architecture '$arch'." >&2; exit 0 ;;
+  esac
+
+  key_url="https://pkgs.tailscale.com/stable/$distro/$codename.noarmor.gpg"
+  list_url="https://pkgs.tailscale.com/stable/$distro/$codename.tailscale-keyring.list"
+  source_line="deb [signed-by=$keyring] https://pkgs.tailscale.com/stable/$distro $codename main"
+  if [[ $(dpkg-query -W -f='${db:Status-Status}' tailscale 2>/dev/null) == installed ]] &&
+     sudo test -s "$keyring" && sudo test -s "$source" &&
+     sudo grep -Fxq -- "$source_line" "$source"; then
+    echo "Tailscale already installed and configured (no changes)"
+  else
+    if ! command -v curl >/dev/null 2>&1; then
+      sudo DEBIAN_FRONTEND=noninteractive apt-get update || { echo "Unable to update apt indexes for Tailscale prerequisites." >&2; exit 1; }
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl || { echo "Unable to install Tailscale download prerequisites." >&2; exit 1; }
+    fi
+    tmp=$(mktemp -d) || { echo "Unable to create Tailscale temporary directory." >&2; exit 1; }
+    trap 'rm -rf -- "$tmp"' EXIT
+    key_status=$(curl -sSL --proto '=https' --proto-redir '=https' -w '%{http_code}' -o "$tmp/keyring" "$key_url" 2>/dev/null) || key_status=000
+    if [[ $key_status == 404 || $key_status == 410 ]]; then
+      echo "Skipping Tailscale: no official repository for $distro/$codename." >&2
+      exit 0
+    elif [[ $key_status != 200 ]]; then
+      echo "Tailscale key download failed (HTTP $key_status)." >&2
+      exit 1
+    fi
+    list_status=$(curl -sSL --proto '=https' --proto-redir '=https' -w '%{http_code}' -o "$tmp/source" "$list_url" 2>/dev/null) || list_status=000
+    if [[ $list_status == 404 || $list_status == 410 ]]; then
+      echo "Skipping Tailscale: no official repository for $distro/$codename." >&2
+      exit 0
+    elif [[ $list_status != 200 ]]; then
+      echo "Tailscale source-list download failed (HTTP $list_status)." >&2
+      exit 1
+    fi
+    if [[ ! -s $tmp/keyring ]] || ! grep -Fxq -- "$source_line" "$tmp/source"; then
+      echo "Tailscale repository files were missing the keyring or expected apt source line." >&2
+      exit 1
+    fi
+    sudo install -m 0755 -d /usr/share/keyrings || { echo "Unable to create apt keyring directory." >&2; exit 1; }
+    sudo install -m 0644 "$tmp/keyring" "$keyring" || { echo "Unable to install Tailscale keyring." >&2; exit 1; }
+    sudo install -m 0644 "$tmp/source" "$source" || { echo "Unable to install Tailscale apt source." >&2; exit 1; }
+    sudo DEBIAN_FRONTEND=noninteractive apt-get update || { echo "Unable to update apt indexes from the Tailscale repository." >&2; exit 1; }
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tailscale || { echo "Unable to install Tailscale." >&2; exit 1; }
+  fi
+
+  if [[ ! -d /run/systemd/system ]]; then
+    sudo systemctl enable tailscaled || { echo "Unable to enable tailscaled." >&2; exit 1; }
+    echo "Systemd is not running; tailscaled is enabled and will start when systemd runs."
+  else
+    sudo systemctl enable --now tailscaled || { echo "Unable to enable and start tailscaled." >&2; exit 1; }
+  fi
+)
+
+install_tailscale || exit 1
+
 dir=$HOME/.dotfiles       # dotfiles directory
 
 # install docker
